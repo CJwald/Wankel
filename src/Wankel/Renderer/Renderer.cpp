@@ -47,9 +47,9 @@ struct RendererData {
 
     FogSettings Fog;
     LightSettings Light;
-    float VoxelSplitSharpness = 0.0f; // see Renderer::SetVoxelSplitSharpness
+    float VoxelSplitSharpness = 0.0f;               // see Renderer::SetVoxelSplitSharpness
     VoxelSplitMode SplitMode = VoxelSplitMode::Off; // see Renderer::SetVoxelSplitMode
-    bool BarycentricSupported = false; // see Renderer::IsBarycentricExtensionSupported, set in Init()
+    bool BarycentricSupported = false;              // see Renderer::IsBarycentricExtensionSupported, set in Init()
     std::array<PointLightGPU, kMaxPointLights> PointLights;
     int PointLightCount = 0;
 
@@ -76,6 +76,17 @@ struct RendererData {
     uint32_t ScreenQuadVAO = 0;
     uint32_t ScreenQuadVBO = 0;
     Shader* ScreenQuadShader = nullptr;
+
+    // SubmitScreenTriangles - per-vertex colored triangle list, grow-only VBO.
+    uint32_t ScreenMeshVAO = 0;
+    uint32_t ScreenMeshVBO = 0;
+    size_t ScreenMeshCapacity = 0;
+    Shader* ScreenMeshShader = nullptr;
+
+    // SubmitScreenTexture - one textured quad per call, [position.xy, uv.xy] x 6.
+    uint32_t ScreenTextureVAO = 0;
+    uint32_t ScreenTextureVBO = 0;
+    Shader* ScreenTextureShader = nullptr;
 
     // BlurScreen - two half-resolution ping-pong targets, grow-only.
     Shader* BlurShader = nullptr;
@@ -189,6 +200,27 @@ void Renderer::Init() {
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), nullptr);
     s_Data.ScreenQuadShader = new Shader("WankelShaders/screenquad.vert", "WankelShaders/screenquad.frag");
+
+    glGenVertexArrays(1, &s_Data.ScreenMeshVAO);
+    glGenBuffers(1, &s_Data.ScreenMeshVBO);
+    VertexArray::BindID(s_Data.ScreenMeshVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, s_Data.ScreenMeshVBO);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(ScreenVertex), (void*)offsetof(ScreenVertex, Position));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(ScreenVertex), (void*)offsetof(ScreenVertex, Color));
+    s_Data.ScreenMeshShader = new Shader("WankelShaders/screenmesh.vert", "WankelShaders/screenmesh.frag");
+
+    glGenVertexArrays(1, &s_Data.ScreenTextureVAO);
+    glGenBuffers(1, &s_Data.ScreenTextureVBO);
+    VertexArray::BindID(s_Data.ScreenTextureVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, s_Data.ScreenTextureVBO);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(glm::vec4) * 6, nullptr, GL_DYNAMIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(glm::vec4), nullptr);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(glm::vec4), (void*)(sizeof(float) * 2));
+    s_Data.ScreenTextureShader = new Shader("WankelShaders/screentexture.vert", "WankelShaders/screentexture.frag");
     s_Data.BlurShader = new Shader("WankelShaders/blur.vert", "WankelShaders/blur.frag");
 
     // OCCLUSION PROXY CUBE (DrawOcclusionProxyBox) - a static unit [0,1]^3 box, transformed per call
@@ -269,6 +301,16 @@ void Renderer::Shutdown() {
 
     glDeleteBuffers(1, &s_Data.ScreenQuadVBO);
     glDeleteVertexArrays(1, &s_Data.ScreenQuadVAO);
+
+    delete s_Data.ScreenMeshShader;
+    s_Data.ScreenMeshShader = nullptr;
+    glDeleteBuffers(1, &s_Data.ScreenMeshVBO);
+    glDeleteVertexArrays(1, &s_Data.ScreenMeshVAO);
+
+    delete s_Data.ScreenTextureShader;
+    s_Data.ScreenTextureShader = nullptr;
+    glDeleteBuffers(1, &s_Data.ScreenTextureVBO);
+    glDeleteVertexArrays(1, &s_Data.ScreenTextureVAO);
 
     delete s_Data.BlurShader;
     s_Data.BlurShader = nullptr;
@@ -883,6 +925,57 @@ void Renderer::SubmitScreenTriangle(const glm::vec2& p0, const glm::vec2& p1, co
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void Renderer::SubmitScreenTriangles(const std::vector<ScreenVertex>& vertices, uint32_t screenWidth,
+                                     uint32_t screenHeight) {
+    if (screenWidth == 0 || screenHeight == 0 || vertices.size() < 3)
+        return;
+
+    VertexArray::BindID(s_Data.ScreenMeshVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, s_Data.ScreenMeshVBO);
+    size_t bytes = vertices.size() * sizeof(ScreenVertex);
+    if (bytes > s_Data.ScreenMeshCapacity) {
+        s_Data.ScreenMeshCapacity = bytes * 2;
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)s_Data.ScreenMeshCapacity, nullptr, GL_DYNAMIC_DRAW);
+    }
+    glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)bytes, vertices.data());
+
+    s_Data.ScreenMeshShader->Bind();
+    s_Data.ScreenMeshShader->SetMat4("projection", glm::ortho(0.0f, (float)screenWidth, (float)screenHeight, 0.0f));
+
+    // Same overlay state as SubmitScreenTriangle: no depth, no culling (winding is caller-defined).
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(vertices.size() / 3 * 3));
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void Renderer::SubmitScreenTexture(const Texture& texture, const glm::vec2& min, const glm::vec2& max,
+                                   const glm::vec4& tint, uint32_t screenWidth, uint32_t screenHeight) {
+    if (screenWidth == 0 || screenHeight == 0)
+        return;
+
+    // Textures load flipped (Texture::LoadFromFile), so v = 1 is the image's top row.
+    const glm::vec4 vertices[6] = {{min.x, min.y, 0.0f, 1.0f}, {max.x, min.y, 1.0f, 1.0f}, {max.x, max.y, 1.0f, 0.0f},
+                                   {min.x, min.y, 0.0f, 1.0f}, {max.x, max.y, 1.0f, 0.0f}, {min.x, max.y, 0.0f, 0.0f}};
+    VertexArray::BindID(s_Data.ScreenTextureVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, s_Data.ScreenTextureVBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
+
+    texture.Bind(0);
+    s_Data.ScreenTextureShader->Bind();
+    s_Data.ScreenTextureShader->SetMat4("projection", glm::ortho(0.0f, (float)screenWidth, (float)screenHeight, 0.0f));
+    s_Data.ScreenTextureShader->SetInt("u_Texture", 0);
+    s_Data.ScreenTextureShader->SetVec3("u_Tint", glm::vec3(tint));
+    s_Data.ScreenTextureShader->SetFloat("u_Alpha", tint.a);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
     glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
 }
