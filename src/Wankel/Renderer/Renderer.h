@@ -13,6 +13,7 @@ class Camera;
 class Shader;
 class Mesh;
 class Font;
+class Texture;
 class OcclusionQuery;
 class ChunkGeometryPool;
 class SplitChunkGeometryPool;
@@ -200,6 +201,16 @@ public:
     // axis-aligned rect can't express (e.g. a directional player marker).
     static void SubmitScreenTriangle(const glm::vec2& p0, const glm::vec2& p1, const glm::vec2& p2,
                                      const glm::vec3& color, float alpha, uint32_t screenWidth, uint32_t screenHeight);
+
+    // Screen-space triangle list (3 vertices per triangle) with per-vertex color/alpha interpolated across
+    // each triangle, in one draw call - gradients, vignettes, soft shapes. Immediate, like SubmitScreenQuad.
+    static void SubmitScreenTriangles(const std::vector<ScreenVertex>& vertices, uint32_t screenWidth,
+                                      uint32_t screenHeight);
+
+    // Screen-space textured rectangle (pixels, Y-down), the whole texture stretched to fit, multiplied by
+    // tint (alpha included) - overlays, vignettes, splash images. Immediate, like SubmitScreenQuad.
+    static void SubmitScreenTexture(const Texture& texture, const glm::vec2& min, const glm::vec2& max,
+                                    const glm::vec4& tint, uint32_t screenWidth, uint32_t screenHeight);
 
     // Gaussian-blurs whatever is already drawn to the bound framebuffer (half-res separable passes, then
     // upsampled back) - e.g. behind a full-screen menu. Immediate, like SubmitScreenQuad; call before drawing the UI.
