@@ -23,9 +23,18 @@ enum class ParticleBlend : uint8_t {
 };
 
 enum class ParticleOrientation : uint8_t {
-    Billboard,        // camera-facing quad - smoke, fire, explosions
-    VelocityAligned,  // long axis along the velocity, length = Size * Aspect - sparks, debris
-    VelocityStretched // as VelocityAligned, plus speed * StretchFactor extra length - tracers, streaks
+    Billboard,         // camera-facing quad - smoke, fire, explosions
+    VelocityAligned,   // long axis along the velocity, length = Size * Aspect - sparks, debris
+    VelocityStretched, // as VelocityAligned, plus speed * StretchFactor extra length - tracers, streaks
+    EmitterAligned,    // long axis along the particle's emit direction - fixed per particle
+    AxisAligned,       // long axis along Appearance.Axis (world), turned toward the camera - rain, columns
+    FacingEmitter,     // flat quad whose normal is the emit direction - muzzle discs, impact rings
+    FacingAxis         // flat quad whose normal is Appearance.Axis - ground shockwaves, splats
+};
+
+enum class FlipbookPlayback : uint8_t {
+    OverLife, // the sequence spans the particle's life, Cycles times
+    FixedRate // FramesPerSecond, wrapping (Loop) or holding the last frame
 };
 
 // How particles are born. Rate is continuous emission (needs a ParticleEmitter); BurstCount is what one
@@ -72,8 +81,9 @@ struct ParticleAppearance {
     float AngularVelocityMax = 0.0f;
 
     ParticleOrientation Orientation = ParticleOrientation::Billboard;
-    float Aspect = 1.0f;        // length / width for the velocity-aligned modes
-    float StretchFactor = 0.0f; // extra length per unit of speed (VelocityStretched)
+    float Aspect = 1.0f;               // length / width for the aligned modes
+    float StretchFactor = 0.0f;        // extra length per unit of speed (VelocityStretched)
+    glm::vec3 Axis {0.0f, 1.0f, 0.0f}; // world direction for AxisAligned / FacingAxis
 };
 
 // Texture-sheet animation over a sub-rect of the texture, left-to-right then top-to-bottom.
@@ -81,11 +91,16 @@ struct ParticleFlipbook {
     bool Enabled = false;
     uint32_t Columns = 1;
     uint32_t Rows = 1;
-    uint32_t FrameCount = 1;
-    float FramesPerSecond = 0.0f; // 0 = play the frames once over the particle's whole life
-    bool Loop = false;            // with FramesPerSecond > 0: wrap instead of holding the last frame
+    uint32_t FrameCount = 1; // first N cells of the grid
+    FlipbookPlayback Playback = FlipbookPlayback::OverLife;
+    float Cycles = 1.0f;           // OverLife: times the sequence plays across the life
+    float FramesPerSecond = 12.0f; // FixedRate: frame update rate
+    bool Loop = false;             // FixedRate: wrap instead of holding the last frame
     bool RandomStartFrame = false;
 };
+
+// Frame index (before RandomStartFrame) for a particle of the given age in seconds and normalized age t.
+uint32_t FlipbookFrame(const ParticleFlipbook& flipbook, float age, float t);
 
 struct ParticleMaterial {
     std::string TexturePath;                      // empty = the built-in soft round sprite

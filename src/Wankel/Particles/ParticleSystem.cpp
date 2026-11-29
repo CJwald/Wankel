@@ -113,6 +113,9 @@ void ParticleSystem::Emit(const Ref<ParticleEffect>& effect, uint32_t layerIndex
         p.Age = 0.0f;
         p.Lifetime = Random::Float(em.LifetimeMin, em.LifetimeMax);
         float speed = glm::length(p.Velocity);
+        bool emitterAxis = look.Orientation == ParticleOrientation::EmitterAligned ||
+                           look.Orientation == ParticleOrientation::FacingEmitter;
+        p.Axis = !emitterAxis && speed > 1e-4f ? p.Velocity / speed : dir;
         if (maxTravel < std::numeric_limits<float>::infinity() && speed > 1e-4f)
             p.Lifetime = glm::clamp(maxTravel / speed, 0.001f, p.Lifetime);
         p.Size = Random::Float(look.SizeMin, look.SizeMax);
@@ -165,6 +168,12 @@ void ParticleSystem::Simulate(float dt) {
         p.Velocity += accel * dt;
         p.Velocity *= glm::max(0.0f, 1.0f - motion.Drag * dt);
         p.Position += p.Velocity * dt;
+        if (layer->Appearance.Orientation == ParticleOrientation::VelocityAligned ||
+            layer->Appearance.Orientation == ParticleOrientation::VelocityStretched) {
+            float speed = glm::length(p.Velocity);
+            if (speed > 1e-4f)
+                p.Axis = p.Velocity / speed; // keeps the last heading once the particle stops
+        }
         p.Rotation += p.AngularVelocity * dt;
         i++;
     }

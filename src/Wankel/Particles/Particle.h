@@ -13,6 +13,7 @@ namespace Wankel {
 struct Particle {
     glm::vec3 Position {0.0f};
     glm::vec3 Velocity {0.0f};
+    glm::vec3 Axis {0.0f, 1.0f, 0.0f}; // unit heading: last non-zero velocity direction, or the emit direction
 
     float Age = 0.0f;
     float Lifetime = 1.0f;
