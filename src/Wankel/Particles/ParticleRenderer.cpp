@@ -59,14 +59,8 @@ glm::vec4 FrameUVRect(const ParticleMaterial& material, const Particle& p, float
     if (!fb.Enabled)
         return {atlas.x, 1.0f - atlas.y - atlas.w, atlas.z, atlas.w};
 
+    uint32_t frame = FlipbookFrame(fb, p.Age, t);
     uint32_t frames = fb.FrameCount;
-    uint32_t frame;
-    if (fb.FramesPerSecond > 0.0f) {
-        frame = (uint32_t)(p.Age * fb.FramesPerSecond);
-        frame = fb.Loop ? frame % frames : std::min(frame, frames - 1);
-    } else {
-        frame = std::min((uint32_t)(t * (float)frames), frames - 1);
-    }
     if (fb.RandomStartFrame)
         frame = (frame + (uint32_t)(p.Seed * (float)frames)) % frames;
 
@@ -118,6 +112,7 @@ ParticleRenderer::ParticleRenderer(uint32_t maxParticles) : m_MaxParticles(maxPa
         {6, 4, offsetof(InstanceData, Color)},
         {7, 4, offsetof(InstanceData, UVRect)},
         {8, 2, offsetof(InstanceData, ErosionThreshold)},
+        {9, 3, offsetof(InstanceData, Axis)},
     };
     for (const Attribute& a : attributes) {
         glEnableVertexAttribArray(a.Location);
@@ -187,6 +182,9 @@ ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles,
         item.Data.UVRect = FrameUVRect(layer->Material, p, t);
         item.Data.ErosionThreshold = layer->Material.Erosion ? layer->Material.ErosionOverLife.Evaluate(t) : 0.0f;
         item.Data.Seed = p.Seed;
+        bool fixedAxis =
+            look.Orientation == ParticleOrientation::AxisAligned || look.Orientation == ParticleOrientation::FacingAxis;
+        item.Data.Axis = fixedAxis ? look.Axis : p.Axis;
 
         if (layer->Material.Blend == ParticleBlend::Additive) {
             m_AdditiveItems.push_back(item);

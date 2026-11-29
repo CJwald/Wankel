@@ -98,7 +98,9 @@ void ReadEnum(const json& j, const char* key, E& out, const char* const (&names)
 
 constexpr const char* kShapeNames[] = {"Point", "Cone", "Sphere", "Box"};
 constexpr const char* kBlendNames[] = {"Alpha", "Additive"};
-constexpr const char* kOrientationNames[] = {"Billboard", "VelocityAligned", "VelocityStretched"};
+constexpr const char* kOrientationNames[] = {"Billboard",   "VelocityAligned", "VelocityStretched", "EmitterAligned",
+                                             "AxisAligned", "FacingEmitter",   "FacingAxis"};
+constexpr const char* kPlaybackNames[] = {"OverLife", "FixedRate"};
 
 // Curves/gradients as [[t, v], ...] / [[t, r, g, b, a], ...] - compact and easy to hand-edit.
 json CurveJson(const ParticleCurve& curve) {
@@ -171,7 +173,8 @@ json LayerJson(const ParticleLayer& layer) {
           {"AngularVelocityMax", ap.AngularVelocityMax},
           {"Orientation", EnumName(ap.Orientation, kOrientationNames)},
           {"Aspect", ap.Aspect},
-          {"StretchFactor", ap.StretchFactor}}},
+          {"StretchFactor", ap.StretchFactor},
+          {"Axis", Vec(ap.Axis)}}},
         {"Material",
          {{"TexturePath", ma.TexturePath},
           {"AtlasRect", Vec(ma.AtlasRect)},
@@ -191,6 +194,8 @@ json LayerJson(const ParticleLayer& layer) {
             {"Columns", fb.Columns},
             {"Rows", fb.Rows},
             {"FrameCount", fb.FrameCount},
+            {"Playback", EnumName(fb.Playback, kPlaybackNames)},
+            {"Cycles", fb.Cycles},
             {"FramesPerSecond", fb.FramesPerSecond},
             {"Loop", fb.Loop},
             {"RandomStartFrame", fb.RandomStartFrame}}}}},
@@ -242,6 +247,7 @@ ParticleLayer LayerFromJson(const json& j) {
         ReadEnum(a, "Orientation", ap.Orientation, kOrientationNames);
         Read(a, "Aspect", ap.Aspect);
         Read(a, "StretchFactor", ap.StretchFactor);
+        Read(a, "Axis", ap.Axis);
     }
     if (j.contains("Material")) {
         const json& m = j["Material"];
@@ -266,7 +272,14 @@ ParticleLayer LayerFromJson(const json& j) {
             Read(f, "Columns", fb.Columns);
             Read(f, "Rows", fb.Rows);
             Read(f, "FrameCount", fb.FrameCount);
-            Read(f, "FramesPerSecond", fb.FramesPerSecond);
+            float fps = 0.0f;
+            Read(f, "FramesPerSecond", fps);
+            if (fps > 0.0f)
+                fb.FramesPerSecond = fps;
+            // Pre-Playback files used FramesPerSecond == 0 to mean "over life".
+            fb.Playback = fps > 0.0f ? FlipbookPlayback::FixedRate : FlipbookPlayback::OverLife;
+            ReadEnum(f, "Playback", fb.Playback, kPlaybackNames);
+            Read(f, "Cycles", fb.Cycles);
             Read(f, "Loop", fb.Loop);
             Read(f, "RandomStartFrame", fb.RandomStartFrame);
         }

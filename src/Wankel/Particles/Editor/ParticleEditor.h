@@ -103,6 +103,7 @@ private:
     bool m_ShowEmitter = true;
     ParticleSystem::DebugOptions m_Debug;
     float m_PreviewHeight = 320.0f;
+    bool m_SideBySide = true; // preview in the middle, properties in a right-hand column
 };
 
 } // namespace Wankel

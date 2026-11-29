@@ -53,6 +53,7 @@ private:
         glm::vec4 UVRect {0.0f, 0.0f, 1.0f, 1.0f}; // u0, v0, du, dv
         float ErosionThreshold = 0.0f;             // layer's ErosionOverLife at this particle's age
         float Seed = 0.0f;                         // offsets the noise per particle
+        glm::vec3 Axis {0.0f, 1.0f, 0.0f};         // long axis (aligned modes) or quad normal (facing modes)
     };
 
     struct DrawItem {
