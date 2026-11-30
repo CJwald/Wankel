@@ -14,8 +14,9 @@ namespace Wankel {
 namespace {
 
 constexpr int kFirstChar = 32;
-constexpr int kNumChars = 96;   // ASCII 32..127 - covers standard printable text
-constexpr int kAtlasSize = 512; // fixed square atlas; comfortably fits one baked ASCII set
+constexpr int kNumChars = 96;      // ASCII 32..127 - covers standard printable text
+constexpr int kMinAtlasSize = 512; // doubled until the baked ASCII set fits
+constexpr int kMaxAtlasSize = 4096;
 
 } // namespace
 
@@ -31,24 +32,31 @@ Ref<Font> Font::Load(const std::string& ttfPath, float pixelHeight) {
     if (!file.read(reinterpret_cast<char*>(fontData.data()), size))
         throw std::runtime_error("Font: failed to read '" + ttfPath + "'");
 
-    std::vector<uint8_t> atlasPixels((size_t)(kAtlasSize * kAtlasSize));
+    std::vector<uint8_t> atlasPixels;
     std::vector<uint8_t> bakedChars(sizeof(stbtt_bakedchar) * kNumChars);
-
-    int result = stbtt_BakeFontBitmap(fontData.data(), 0, pixelHeight, atlasPixels.data(), kAtlasSize, kAtlasSize,
+    int atlasSize = kMinAtlasSize;
+    int result = 0;
+    for (; atlasSize <= kMaxAtlasSize; atlasSize *= 2) {
+        atlasPixels.assign((size_t)atlasSize * atlasSize, 0);
+        result = stbtt_BakeFontBitmap(fontData.data(), 0, pixelHeight, atlasPixels.data(), atlasSize, atlasSize,
                                       kFirstChar, kNumChars, reinterpret_cast<stbtt_bakedchar*>(bakedChars.data()));
+        if (result > 0)
+            break;
+    }
 
     if (result <= 0)
-        throw std::runtime_error("Font: '" + ttfPath + "' didn't fit in the " + std::to_string(kAtlasSize) + "x" +
-                                 std::to_string(kAtlasSize) + " atlas at pixel height " + std::to_string(pixelHeight));
+        throw std::runtime_error("Font: '" + ttfPath + "' didn't fit in a " + std::to_string(kMaxAtlasSize) + "x" +
+                                 std::to_string(kMaxAtlasSize) + " atlas at pixel height " +
+                                 std::to_string(pixelHeight));
 
     auto font = CreateRef<Font>();
-    font->m_AtlasTexture = CreateRef<Texture>(atlasPixels.data(), (uint32_t)kAtlasSize, (uint32_t)kAtlasSize);
+    font->m_AtlasTexture = CreateRef<Texture>(atlasPixels.data(), (uint32_t)atlasSize, (uint32_t)atlasSize);
     font->m_BakedChars = std::move(bakedChars);
-    font->m_AtlasWidth = kAtlasSize;
-    font->m_AtlasHeight = kAtlasSize;
+    font->m_AtlasWidth = atlasSize;
+    font->m_AtlasHeight = atlasSize;
     font->m_PixelHeight = pixelHeight;
 
-    WK_CORE_INFO("Font: loaded '{0}' ({1}px, atlas {2}x{2}, {3} rows used)", ttfPath, pixelHeight, kAtlasSize, result);
+    WK_CORE_INFO("Font: loaded '{0}' ({1}px, atlas {2}x{2}, {3} rows used)", ttfPath, pixelHeight, atlasSize, result);
 
     return font;
 }
