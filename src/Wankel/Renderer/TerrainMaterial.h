@@ -182,6 +182,10 @@ public:
     // Texture units 1-5; bound on every terrain draw, even with no active slots, so the shader's
     // sampler2DArray uniforms never alias unit 0's sampler2D (a GL draw-time error).
     static void BindTextures();
+    // Starts decoding pending slot textures on worker threads, so the next BindTextures only uploads them
+    // (e.g. behind a loading screen). IsPreloading is true until that decode finishes.
+    static void PreloadAsync();
+    static bool IsPreloading();
     // Sampler bindings + slot params; a no-op on shaders that don't include terrain_material.glsl.
     static void UploadUniforms(Shader* shader);
 };

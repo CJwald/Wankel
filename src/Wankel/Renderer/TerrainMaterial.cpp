@@ -16,9 +16,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <filesystem>
+#include <future>
 #include <optional>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace Wankel {
@@ -145,14 +149,24 @@ const std::array<SlotUniformNames, kMaxTerrainMaterialSlots>& GetSlotUniformName
     return names;
 }
 
+// Maps decoded ahead of a rebuild (see DecodeMaps), keyed by MapKey; LoadMap serves from it when set.
+using DecodedMaps = std::unordered_map<std::string, std::vector<uint8_t>>;
+const DecodedMaps* s_Decoded = nullptr;
+std::future<DecodedMaps> s_PendingDecode;
+
+std::string MapKey(const std::string& path, int channels, bool srgb, uint32_t size) {
+    return path + "|" + std::to_string(channels) + (srgb ? "s" : "l") + std::to_string(size);
+}
+
 // One map at size x size, `channels` bytes per texel; empty on failure. Color data resizes in sRGB space.
-std::vector<uint8_t> LoadMap(const std::string& path, int channels, bool srgb, uint32_t size) {
+std::vector<uint8_t> DecodeMap(const std::string& path, int channels, bool srgb, uint32_t size) {
     int width = 0, height = 0, fileChannels = 0;
 
     // Bottom-up rows so image +Y matches UV +V - keeps the OpenGL-convention normal map's green channel correct.
-    stbi_set_flip_vertically_on_load(1);
+    // Thread-local, so worker decodes don't race the global flag other loaders toggle.
+    stbi_set_flip_vertically_on_load_thread(1);
     stbi_uc* source = stbi_load(path.c_str(), &width, &height, &fileChannels, channels);
-    stbi_set_flip_vertically_on_load(0);
+    stbi_set_flip_vertically_on_load_thread(0);
 
     if (!source) {
         WK_CORE_ERROR("TerrainMaterials - failed to load '{0}': {1}", path, stbi_failure_reason());
@@ -168,6 +182,13 @@ std::vector<uint8_t> LoadMap(const std::string& path, int channels, bool srgb, u
 
     stbi_image_free(source);
     return pixels;
+}
+
+std::vector<uint8_t> LoadMap(const std::string& path, int channels, bool srgb, uint32_t size) {
+    if (s_Decoded)
+        if (auto it = s_Decoded->find(MapKey(path, channels, srgb, size)); it != s_Decoded->end())
+            return it->second;
+    return DecodeMap(path, channels, srgb, size);
 }
 
 // The map's single value (0-1 per channel) if every texel is within kConstantTolerance of it.
@@ -295,14 +316,83 @@ void UploadSlot(uint32_t slot, uint32_t size) {
     }
 }
 
+struct MapJob {
+    std::string Path;
+    int Channels;
+    bool Srgb;
+};
+
+bool OwnsLayer(uint32_t slot) {
+    return s_Data.Active[slot] && s_Data.SharedFrom[slot] < 0;
+}
+
+// Every distinct map the next rebuild loads: each owning slot's maps and its variants' (with fallbacks).
+std::vector<MapJob> CollectMapJobs() {
+    std::vector<MapJob> jobs;
+    std::unordered_map<std::string, bool> seen;
+    auto add = [&](const TerrainMaterialDesc& desc, uint32_t maps) {
+        for (const MapInfo& map : kMaps) {
+            const std::string& path = desc.*map.Path;
+            if (!(maps & map.Bit) || path.empty() || seen[MapKey(path, map.Channels, map.Srgb, 0)])
+                continue;
+            seen[MapKey(path, map.Channels, map.Srgb, 0)] = true;
+            jobs.push_back({path, map.Channels, map.Srgb});
+        }
+    };
+    for (uint32_t slot = 0; slot < kMaxTerrainMaterialSlots; slot++) {
+        if (!OwnsLayer(slot))
+            continue;
+        const TerrainMaterialDesc& desc = s_Data.Descs[slot];
+        add(desc, s_Data.Maps[slot]);
+        size_t variants = std::min<size_t>(desc.Variants.size(), kMaxTerrainVariants - 1);
+        for (size_t v = 0; v < variants; v++)
+            add(VariantWithFallbacks(desc.Variants[v], desc), s_Data.Maps[slot]);
+    }
+    return jobs;
+}
+
+// Decodes and resizes `jobs` across worker threads - the slow part of a rebuild (PNG decode + resize).
+DecodedMaps DecodeMaps(std::vector<MapJob> jobs, uint32_t size) {
+    std::vector<std::vector<uint8_t>> results(jobs.size());
+    std::atomic<size_t> next {0};
+    unsigned workers = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+    workers = std::min<unsigned>(workers, (unsigned)std::max<size_t>(jobs.size(), 1));
+    std::vector<std::thread> threads;
+    for (unsigned t = 0; t < workers; t++)
+        threads.emplace_back([&] {
+            for (size_t i = next++; i < jobs.size(); i = next++)
+                results[i] = DecodeMap(jobs[i].Path, jobs[i].Channels, jobs[i].Srgb, size);
+        });
+    for (std::thread& thread : threads)
+        thread.join();
+    DecodedMaps decoded;
+    for (size_t i = 0; i < jobs.size(); i++)
+        if (!results[i].empty())
+            decoded[MapKey(jobs[i].Path, jobs[i].Channels, jobs[i].Srgb, size)] = std::move(results[i]);
+    return decoded;
+}
+
+void StartDecode() {
+    if (s_PendingDecode.valid())
+        return;
+    s_PendingDecode = std::async(std::launch::async, DecodeMaps, CollectMapJobs(), s_Data.Resolution);
+}
+
 void RebuildArrays() {
+    // A decode started ahead (PreloadAsync) is reused; otherwise decode now, still in parallel. Maps edited
+    // since it started just miss the cache and load inline.
+    StartDecode();
+    DecodedMaps decoded = s_PendingDecode.get();
+    s_Decoded = &decoded;
+    struct ClearDecoded {
+        ~ClearDecoded() { s_Decoded = nullptr; }
+    } clearDecoded;
+
     s_Data.Dirty = false;
 
     // Each array holds layers 0..highest owning slot using it (sharers sample their source's layer), then the
     // variant layers; an array no slot uses is a 1x1 placeholder.
-    auto ownsLayer = [](uint32_t slot) {
-        return s_Data.Active[slot] && s_Data.SharedFrom[slot] < 0;
-    };
+    auto ownsLayer = OwnsLayer;
     uint32_t nextVariantLayer = kMaxTerrainMaterialSlots;
     for (uint32_t slot = 0; slot < kMaxTerrainMaterialSlots; slot++) {
         uint32_t variants = ownsLayer(slot) ? (uint32_t)s_Data.Descs[slot].Variants.size() : 0;
@@ -408,6 +498,9 @@ void TerrainMaterials::SyncShaderDefines() {
 }
 
 void TerrainMaterials::Shutdown() {
+    if (s_PendingDecode.valid())
+        s_PendingDecode.wait();
+    s_PendingDecode = {};
     for (Scope<TextureArray>& array : s_Data.Arrays)
         array.reset();
     s_Data.Active.fill(false);
@@ -567,6 +660,15 @@ uint32_t TerrainMaterials::GetSlotVariantCount(uint32_t slot) {
         return 1;
     int32_t source = s_Data.SharedFrom[slot];
     return s_Data.VariantCount[source >= 0 ? source : slot];
+}
+
+void TerrainMaterials::PreloadAsync() {
+    if (s_Data.Dirty)
+        StartDecode();
+}
+
+bool TerrainMaterials::IsPreloading() {
+    return s_PendingDecode.valid() && s_PendingDecode.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
 }
 
 void TerrainMaterials::BindTextures() {
