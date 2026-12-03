@@ -30,6 +30,8 @@ public:
 
     // GL_REPEAT instead of the default clamp-to-edge, for tiling textures (e.g. noise).
     void SetRepeat(bool repeat);
+    // GL_NEAREST min/mag filtering (no mips sampled) - hard-edged lookups such as binned gradient LUTs.
+    void SetNearest(bool nearest);
 
     uint32_t GetWidth() const { return m_Width; }
     uint32_t GetHeight() const { return m_Height; }

@@ -206,8 +206,10 @@ void DrawChecker(ImDrawList* draw, ImVec2 min, ImVec2 max, float cell) {
 }
 
 // Color bar over a checkerboard with draggable key markers underneath, plus a key list.
-bool GradientEditor(const char* label, ParticleGradient& gradient) {
+// maxKeys caps how many keys can be added; bins > 0 previews the gradient split into that many flat bins.
+bool GradientEditor(const char* label, ParticleGradient& gradient, size_t maxKeys = SIZE_MAX, uint32_t bins = 0) {
     bool changed = false;
+    bool canAdd = gradient.Keys.size() < maxKeys;
     ImGui::PushID(label);
     if (gradient.Keys.empty())
         gradient.Keys.push_back({0.0f, glm::vec4(1.0f)});
@@ -218,12 +220,21 @@ bool GradientEditor(const char* label, ParticleGradient& gradient) {
     ImVec2 barMax(origin.x + width, origin.y + 22.0f);
     ImDrawList* draw = ImGui::GetWindowDrawList();
     DrawChecker(draw, origin, barMax, 6.0f);
-    constexpr int kSegments = 48;
-    for (int i = 0; i < kSegments; i++) {
-        float t0 = (float)i / kSegments, t1 = (float)(i + 1) / kSegments;
-        draw->AddRectFilledMultiColor(ImVec2(origin.x + t0 * width, origin.y), ImVec2(origin.x + t1 * width, barMax.y),
-                                      ToU32(gradient.Evaluate(t0)), ToU32(gradient.Evaluate(t1)),
-                                      ToU32(gradient.Evaluate(t1)), ToU32(gradient.Evaluate(t0)));
+    if (bins > 0) {
+        for (uint32_t i = 0; i < bins; i++) {
+            float t0 = (float)i / (float)bins, t1 = (float)(i + 1) / (float)bins;
+            draw->AddRectFilled(ImVec2(origin.x + t0 * width, origin.y), ImVec2(origin.x + t1 * width, barMax.y),
+                                ToU32(gradient.Evaluate(0.5f * (t0 + t1))));
+        }
+    } else {
+        constexpr int kSegments = 48;
+        for (int i = 0; i < kSegments; i++) {
+            float t0 = (float)i / kSegments, t1 = (float)(i + 1) / kSegments;
+            draw->AddRectFilledMultiColor(ImVec2(origin.x + t0 * width, origin.y),
+                                          ImVec2(origin.x + t1 * width, barMax.y), ToU32(gradient.Evaluate(t0)),
+                                          ToU32(gradient.Evaluate(t1)), ToU32(gradient.Evaluate(t1)),
+                                          ToU32(gradient.Evaluate(t0)));
+        }
     }
 
     ImGui::InvisibleButton("##markers", ImVec2(width, 34.0f));
@@ -254,7 +265,7 @@ bool GradientEditor(const char* label, ParticleGradient& gradient) {
     }
     if (!ImGui::IsItemActive())
         storage->SetInt(dragId, -1);
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && hovered < 0) {
+    if (canAdd && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && hovered < 0) {
         float t = std::clamp((mouse.x - origin.x) / width, 0.0f, 1.0f);
         gradient.Keys.push_back({t, gradient.Evaluate(t)});
         gradient.Sort();
@@ -288,7 +299,10 @@ bool GradientEditor(const char* label, ParticleGradient& gradient) {
             }
             ImGui::PopID();
         }
-        if (ImGui::SmallButton("+ Key")) {
+        ImGui::BeginDisabled(!canAdd);
+        bool add = ImGui::SmallButton("+ Key");
+        ImGui::EndDisabled();
+        if (add) {
             glm::vec4 last = gradient.Keys.back().Color;
             gradient.Keys.back().Time = std::min(gradient.Keys.back().Time, 0.99f);
             gradient.Keys.push_back({1.0f, last});
@@ -296,6 +310,8 @@ bool GradientEditor(const char* label, ParticleGradient& gradient) {
         }
         ImGui::TreePop();
     }
+    if (!canAdd)
+        ImGui::TextDisabled("Key limit reached (%zu) - raise the resolution to add more.", maxKeys);
     ImGui::PopID();
     return changed;
 }
@@ -306,6 +322,9 @@ bool RangeEditor(const char* label, float& min, float& max, float speed, float l
 }
 
 constexpr const char* kShapeNames[] = {"Point", "Cone", "Sphere", "Box"};
+constexpr const char* kAlphaSourceNames[] = {"Texture alpha", "Black = transparent", "White = transparent"};
+constexpr const char* kGradientSourceNames[] = {"Keys", "Texture"};
+
 constexpr const char* kBlendNames[] = {"Alpha", "Additive"};
 constexpr const char* kOrientationNames[] = {"Billboard",       "Velocity Aligned", "Velocity Stretched",
                                              "Emitter Aligned", "Axis Aligned",     "Facing Emitter",
@@ -931,6 +950,32 @@ void ParticleEditor::DrawProperties() {
     ParticleMaterial& mat = layer.Material;
     ParticleFlipbook& fb = mat.Flipbook;
     float averageLife = std::max(0.5f * (em.LifetimeMin + em.LifetimeMax), 0.001f);
+    // Combo over the scanned textures (optionally with "none"), thumbnail on hover.
+    auto texturePicker = [&](const char* label, std::string& path, const char* noneLabel) {
+        bool picked = false;
+        std::string current = path.empty() ? noneLabel : path;
+        if (ImGui::BeginCombo(Prop(label), current.c_str())) {
+            if (ImGui::Selectable(noneLabel, path.empty())) {
+                path.clear();
+                picked = true;
+            }
+            for (const std::string& texture : m_Textures) {
+                if (ImGui::Selectable(texture.c_str(), texture == path)) {
+                    path = texture;
+                    picked = true;
+                }
+                if (ImGui::IsItemHovered()) {
+                    if (Ref<Texture> tex = AssetManager::GetTexture(texture)) {
+                        ImGui::BeginTooltip();
+                        ImGui::Image(FromGL(tex->GetID()), ImVec2(96.0f, 96.0f), kUvTop, kUvBottom);
+                        ImGui::EndTooltip();
+                    }
+                }
+            }
+            ImGui::EndCombo();
+        }
+        return picked;
+    };
     if (ImGui::CollapsingHeader("Texture", ImGuiTreeNodeFlags_DefaultOpen)) {
         std::string current = mat.TexturePath.empty() ? "(built-in soft sprite)" : mat.TexturePath;
         if (ImGui::BeginCombo(Prop("Texture"), current.c_str())) {
@@ -954,6 +999,10 @@ void ParticleEditor::DrawProperties() {
             ImGui::EndCombo();
         }
         changed |= ImGui::DragFloat4(Prop("Atlas rect"), &mat.AtlasRect.x, 0.005f, 0.0f, 1.0f);
+        changed |= EnumCombo(Prop("Alpha source"), mat.AlphaSource, kAlphaSourceNames);
+        changed |= ImGui::DragFloat2(Prop("Texture offset"), &mat.TextureOffset.x, 0.005f, -2.0f, 2.0f);
+        changed |= ImGui::DragFloat(Prop("Texture rotation"), &mat.TextureRotation, 0.5f, -360.0f, 360.0f, "%.1f deg");
+        changed |= ImGui::DragFloat2(Prop("Texture scale"), &mat.TextureScale.x, 0.01f, 0.01f, 20.0f);
         // Atlas rect and flipbook grid on top, highlighting the frame the preview is showing.
         if (!mat.TexturePath.empty()) {
             if (Ref<Texture> tex = AssetManager::GetTexture(mat.TexturePath)) {
@@ -976,13 +1025,33 @@ void ParticleEditor::DrawProperties() {
                         draw->AddLine(ImVec2(rectMin.x, rectMin.y + r * ch),
                                       ImVec2(rectMin.x + rectSize.x, rectMin.y + r * ch), IM_COL32(150, 205, 64, 120));
                     float age = std::fmod(m_Time, averageLife);
-                    uint32_t frame = FlipbookFrame(fb, age, age / averageLife);
+                    uint32_t frame = FlipbookFrame(fb, age, averageLife, age / averageLife);
                     float fx = rectMin.x + (float)(frame % fb.Columns) * cw;
                     float fy = rectMin.y + (float)(frame / fb.Columns) * ch;
                     draw->AddRect(ImVec2(fx, fy), ImVec2(fx + cw, fy + ch), IM_COL32(255, 220, 60, 255), 0.0f, 0, 2.0f);
                 }
                 ImGui::TextDisabled("%ux%u", tex->GetWidth(), tex->GetHeight());
             }
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Gradient Map")) {
+        ParticleGradientMap& gm = mat.GradientMap;
+        changed |= ImGui::Checkbox(Prop("Enabled##gradientmap"), &gm.Enabled);
+        ImGui::TextDisabled("Recolors the texture: its grey value picks a color from the gradient.");
+        changed |= EnumCombo(Prop("Source##gradientmap"), gm.Source, kGradientSourceNames);
+        int resolution = (int)gm.Resolution;
+        int minResolution = std::max(2, (int)gm.Keys.Keys.size());
+        if (ImGui::SliderInt(Prop("Resolution (bins)"), &resolution, minResolution,
+                             (int)ParticleGradientMap::kMaxResolution)) {
+            gm.Resolution = (uint32_t)std::max(resolution, minResolution);
+            changed = true;
+        }
+        if (gm.Source == GradientMapSource::Texture) {
+            changed |= texturePicker("Gradient texture", gm.TexturePath, "(none - white)");
+            ImGui::TextDisabled("Read along the middle row, left = black.");
+        } else {
+            changed |= GradientEditor("Gradient (black -> white)", gm.Keys, gm.Resolution, gm.Resolution);
         }
     }
 
@@ -1019,6 +1088,11 @@ void ParticleEditor::DrawProperties() {
                                     (float)fb.FrameCount / fb.FramesPerSecond);
         }
         changed |= ImGui::Checkbox(Prop("Random start frame"), &fb.RandomStartFrame);
+        changed |= ImGui::Checkbox(Prop("Frame blend"), &fb.FrameBlend);
+        changed |= CurveEditor("Rate over life", fb.RateOverLife, 0.0f, 4.0f);
+        ImGui::TextDisabled("Multiplies the playback speed across the life (1 = as set above).");
+        if (mat.Volume.Enabled)
+            ImGui::TextDisabled("Volumetric is on: the grid is used as depth slices, not animated.");
     }
 
     if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -1042,6 +1116,30 @@ void ParticleEditor::DrawProperties() {
         }
     }
 
+    if (ImGui::CollapsingHeader("Alpha Map")) {
+        ParticleAlphaMap& am = mat.AlphaMap;
+        changed |= ImGui::Checkbox(Prop("Enabled##alphamap"), &am.Enabled);
+        changed |= texturePicker("Mask texture", am.TexturePath, "(none)");
+        changed |= ImGui::Checkbox(Prop("Invert##alphamap"), &am.Invert);
+        changed |= ImGui::SliderFloat(Prop("Softness##alphamap"), &am.Softness, 0.001f, 1.0f);
+        changed |= CurveEditor("Threshold over life", am.ThresholdOverLife, 0.0f, 1.0f);
+        ImGui::TextDisabled(
+            "0 = fully shown, 1 = hidden; bright mask areas stay longest. 1 -> 0 -> 1 fades in, then out.");
+    }
+
+    if (ImGui::CollapsingHeader("Volumetric")) {
+        ParticleVolume& vol = mat.Volume;
+        changed |= ImGui::Checkbox(Prop("Enabled##volume"), &vol.Enabled);
+        int slices = (int)vol.Slices;
+        if (ImGui::SliderInt(Prop("Slices"), &slices, 1, 32)) {
+            vol.Slices = (uint32_t)slices;
+            changed = true;
+        }
+        changed |= ImGui::DragFloat(Prop("Density"), &vol.Density, 0.01f, 0.0f, 8.0f);
+        ImGui::TextDisabled("Uses the Flipbook grid as depth slices (frames used = depth); each particle draws\n"
+                            "this many camera-facing slices through it. Flipbook animation is off while on.");
+    }
+
     if (ImGui::CollapsingHeader("Size & Color", ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= RangeEditor(Prop("Size"), look.SizeMin, look.SizeMax, 0.002f, 0.0f, 100.0f);
         changed |= CurveEditor("Size over life", look.SizeOverLife, 0.0f, 2.0f);
@@ -1062,6 +1160,8 @@ void ParticleEditor::DrawProperties() {
         if (em.Shape == EmitShape::Box)
             changed |= ImGui::DragFloat3(Prop("Box half extents"), &em.BoxHalfExtents.x, 0.01f, 0.0f, 100.0f);
         changed |= ImGui::DragFloat3(Prop("Local offset"), &em.LocalOffset.x, 0.01f);
+        changed |= ImGui::DragFloat3(Prop("Frame rotation"), &em.FrameRotation.x, 0.5f, -360.0f, 360.0f, "%.1f");
+        ImGui::SetItemTooltip("Degrees XYZ: turns the emit direction, cone and box about the emit axis's frame.");
     }
     if (ImGui::CollapsingHeader("Lifetime & Speed", ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= RangeEditor(Prop("Lifetime (s)"), em.LifetimeMin, em.LifetimeMax, 0.005f, 0.001f, 60.0f);
@@ -1086,6 +1186,7 @@ void ParticleEditor::DrawProperties() {
         bool rolls = o == ParticleOrientation::Billboard || o == ParticleOrientation::FacingEmitter ||
                      o == ParticleOrientation::FacingAxis;
         if (rolls) {
+            changed |= ImGui::DragFloat(Prop("Base rotation"), &look.BaseRotation, 0.5f, -360.0f, 360.0f, "%.1f deg");
             changed |=
                 ImGui::SliderFloat(Prop("Rotation jitter"), &look.StartRotationJitter, 0.0f, 3.1416f, "%.2f rad");
             changed |= RangeEditor(Prop("Angular velocity"), look.AngularVelocityMin, look.AngularVelocityMax, 0.02f,

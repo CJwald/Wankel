@@ -62,6 +62,9 @@ void Write(std::ostream& out, const json& j, int indent) {
 json Vec(const glm::vec3& v) {
     return json::array({v.x, v.y, v.z});
 }
+json Vec(const glm::vec2& v) {
+    return json::array({v.x, v.y});
+}
 json Vec(const glm::vec4& v) {
     return json::array({v.x, v.y, v.z, v.w});
 }
@@ -70,6 +73,10 @@ template <typename T>
 void Read(const json& j, const char* key, T& out) {
     if (j.contains(key))
         out = j.at(key).get<T>();
+}
+void Read(const json& j, const char* key, glm::vec2& out) {
+    if (j.contains(key) && j.at(key).is_array() && j.at(key).size() == 2)
+        out = {j[key][0].get<float>(), j[key][1].get<float>()};
 }
 void Read(const json& j, const char* key, glm::vec3& out) {
     if (j.contains(key) && j.at(key).is_array() && j.at(key).size() == 3)
@@ -101,6 +108,8 @@ constexpr const char* kBlendNames[] = {"Alpha", "Additive"};
 constexpr const char* kOrientationNames[] = {"Billboard",   "VelocityAligned", "VelocityStretched", "EmitterAligned",
                                              "AxisAligned", "FacingEmitter",   "FacingAxis"};
 constexpr const char* kPlaybackNames[] = {"OverLife", "FixedRate"};
+constexpr const char* kAlphaSourceNames[] = {"Texture", "BlackTransparent", "WhiteTransparent"};
+constexpr const char* kGradientSourceNames[] = {"Keys", "Texture"};
 
 // Curves/gradients as [[t, v], ...] / [[t, r, g, b, a], ...] - compact and easy to hand-edit.
 json CurveJson(const ParticleCurve& curve) {
@@ -150,6 +159,7 @@ json LayerJson(const ParticleLayer& layer) {
           {"ConeAngleDegrees", em.ConeAngleDegrees},
           {"BoxHalfExtents", Vec(em.BoxHalfExtents)},
           {"LocalOffset", Vec(em.LocalOffset)},
+          {"FrameRotation", Vec(em.FrameRotation)},
           {"LifetimeMin", em.LifetimeMin},
           {"LifetimeMax", em.LifetimeMax},
           {"SpeedMin", em.SpeedMin},
@@ -168,6 +178,7 @@ json LayerJson(const ParticleLayer& layer) {
           {"SizeOverLife", CurveJson(ap.SizeOverLife)},
           {"ColorOverLife", GradientJson(ap.ColorOverLife)},
           {"AlphaOverLife", CurveJson(ap.AlphaOverLife)},
+          {"BaseRotation", ap.BaseRotation},
           {"StartRotationJitter", ap.StartRotationJitter},
           {"AngularVelocityMin", ap.AngularVelocityMin},
           {"AngularVelocityMax", ap.AngularVelocityMax},
@@ -178,6 +189,10 @@ json LayerJson(const ParticleLayer& layer) {
         {"Material",
          {{"TexturePath", ma.TexturePath},
           {"AtlasRect", Vec(ma.AtlasRect)},
+          {"AlphaSource", EnumName(ma.AlphaSource, kAlphaSourceNames)},
+          {"TextureOffset", Vec(ma.TextureOffset)},
+          {"TextureRotation", ma.TextureRotation},
+          {"TextureScale", Vec(ma.TextureScale)},
           {"Blend", EnumName(ma.Blend, kBlendNames)},
           {"EmissiveStrength", ma.EmissiveStrength},
           {"SoftParticles", ma.SoftParticles},
@@ -198,7 +213,22 @@ json LayerJson(const ParticleLayer& layer) {
             {"Cycles", fb.Cycles},
             {"FramesPerSecond", fb.FramesPerSecond},
             {"Loop", fb.Loop},
-            {"RandomStartFrame", fb.RandomStartFrame}}}}},
+            {"RandomStartFrame", fb.RandomStartFrame},
+            {"RateOverLife", CurveJson(fb.RateOverLife)},
+            {"FrameBlend", fb.FrameBlend}}},
+          {"GradientMap",
+           {{"Enabled", ma.GradientMap.Enabled},
+            {"Source", EnumName(ma.GradientMap.Source, kGradientSourceNames)},
+            {"TexturePath", ma.GradientMap.TexturePath},
+            {"Resolution", ma.GradientMap.Resolution},
+            {"Keys", GradientJson(ma.GradientMap.Keys)}}},
+          {"AlphaMap",
+           {{"Enabled", ma.AlphaMap.Enabled},
+            {"TexturePath", ma.AlphaMap.TexturePath},
+            {"Invert", ma.AlphaMap.Invert},
+            {"ThresholdOverLife", CurveJson(ma.AlphaMap.ThresholdOverLife)},
+            {"Softness", ma.AlphaMap.Softness}}},
+          {"Volume", {{"Enabled", ma.Volume.Enabled}, {"Slices", ma.Volume.Slices}, {"Density", ma.Volume.Density}}}}},
     };
 }
 
@@ -217,6 +247,7 @@ ParticleLayer LayerFromJson(const json& j) {
         Read(e, "ConeAngleDegrees", em.ConeAngleDegrees);
         Read(e, "BoxHalfExtents", em.BoxHalfExtents);
         Read(e, "LocalOffset", em.LocalOffset);
+        Read(e, "FrameRotation", em.FrameRotation);
         Read(e, "LifetimeMin", em.LifetimeMin);
         Read(e, "LifetimeMax", em.LifetimeMax);
         Read(e, "SpeedMin", em.SpeedMin);
@@ -241,6 +272,7 @@ ParticleLayer LayerFromJson(const json& j) {
         ReadCurve(a, "SizeOverLife", ap.SizeOverLife);
         ReadGradient(a, "ColorOverLife", ap.ColorOverLife);
         ReadCurve(a, "AlphaOverLife", ap.AlphaOverLife);
+        Read(a, "BaseRotation", ap.BaseRotation);
         Read(a, "StartRotationJitter", ap.StartRotationJitter);
         Read(a, "AngularVelocityMin", ap.AngularVelocityMin);
         Read(a, "AngularVelocityMax", ap.AngularVelocityMax);
@@ -254,6 +286,10 @@ ParticleLayer LayerFromJson(const json& j) {
         ParticleMaterial& ma = layer.Material;
         Read(m, "TexturePath", ma.TexturePath);
         Read(m, "AtlasRect", ma.AtlasRect);
+        ReadEnum(m, "AlphaSource", ma.AlphaSource, kAlphaSourceNames);
+        Read(m, "TextureOffset", ma.TextureOffset);
+        Read(m, "TextureRotation", ma.TextureRotation);
+        Read(m, "TextureScale", ma.TextureScale);
         ReadEnum(m, "Blend", ma.Blend, kBlendNames);
         Read(m, "EmissiveStrength", ma.EmissiveStrength);
         Read(m, "SoftParticles", ma.SoftParticles);
@@ -282,6 +318,32 @@ ParticleLayer LayerFromJson(const json& j) {
             Read(f, "Cycles", fb.Cycles);
             Read(f, "Loop", fb.Loop);
             Read(f, "RandomStartFrame", fb.RandomStartFrame);
+            ReadCurve(f, "RateOverLife", fb.RateOverLife);
+            Read(f, "FrameBlend", fb.FrameBlend);
+        }
+        if (m.contains("GradientMap")) {
+            const json& g = m["GradientMap"];
+            ParticleGradientMap& gm = ma.GradientMap;
+            Read(g, "Enabled", gm.Enabled);
+            ReadEnum(g, "Source", gm.Source, kGradientSourceNames);
+            Read(g, "TexturePath", gm.TexturePath);
+            Read(g, "Resolution", gm.Resolution);
+            ReadGradient(g, "Keys", gm.Keys);
+        }
+        if (m.contains("AlphaMap")) {
+            const json& a = m["AlphaMap"];
+            ParticleAlphaMap& am = ma.AlphaMap;
+            Read(a, "Enabled", am.Enabled);
+            Read(a, "TexturePath", am.TexturePath);
+            Read(a, "Invert", am.Invert);
+            ReadCurve(a, "ThresholdOverLife", am.ThresholdOverLife);
+            Read(a, "Softness", am.Softness);
+        }
+        if (m.contains("Volume")) {
+            const json& v = m["Volume"];
+            Read(v, "Enabled", ma.Volume.Enabled);
+            Read(v, "Slices", ma.Volume.Slices);
+            Read(v, "Density", ma.Volume.Density);
         }
     }
     return layer;

@@ -35,6 +35,28 @@ struct ParticleCurve {
         return Keys.back().Value;
     }
 
+    // Exact area under the curve from 0 to t (piecewise-linear, clamped flat outside the keys).
+    float Integral(float t) const {
+        if (Keys.empty())
+            return t;
+        float area = 0.0f;
+        float prevT = 0.0f;
+        float prevV = Evaluate(0.0f);
+        auto addTo = [&](float to) {
+            if (to <= prevT)
+                return;
+            float v = Evaluate(to);
+            area += (prevV + v) * 0.5f * (to - prevT);
+            prevT = to;
+            prevV = v;
+        };
+        for (const Key& key : Keys)
+            if (key.Time > 0.0f && key.Time < t)
+                addTo(key.Time);
+        addTo(t);
+        return area;
+    }
+
     void Sort() {
         std::stable_sort(Keys.begin(), Keys.end(), [](const Key& a, const Key& b) { return a.Time < b.Time; });
     }

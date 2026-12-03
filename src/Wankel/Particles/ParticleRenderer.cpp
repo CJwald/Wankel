@@ -16,6 +16,8 @@
 #include <glad/gl.h>
 #include <glm/glm.hpp>
 
+#include <stb_image.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -51,25 +53,95 @@ std::vector<uint8_t> TilingNoise(uint32_t size, uint32_t cells) {
     return pixels;
 }
 
-// Atlas sub-rect (y from the image top) + flipbook frame -> GL UV rect (u0, v0, du, dv), v measured from the
-// bottom since textures load flipped (Texture::LoadFromFile).
-glm::vec4 FrameUVRect(const ParticleMaterial& material, const Particle& p, float t) {
-    glm::vec4 atlas = material.AtlasRect;
+// GL UV rect (u0, v0, du, dv) of the atlas sub-rect (y from the image top), v measured from the bottom since
+// textures load flipped (Texture::LoadFromFile).
+glm::vec4 AtlasUVRect(const ParticleMaterial& material) {
+    const glm::vec4& atlas = material.AtlasRect;
+    return {atlas.x, 1.0f - atlas.y - atlas.w, atlas.z, atlas.w};
+}
+
+// GL UV rect of flipbook cell `frame` (left to right, then top to bottom) inside the atlas sub-rect.
+glm::vec4 CellUVRect(const ParticleMaterial& material, uint32_t frame) {
+    const glm::vec4& atlas = material.AtlasRect;
     const ParticleFlipbook& fb = material.Flipbook;
-    if (!fb.Enabled)
-        return {atlas.x, 1.0f - atlas.y - atlas.w, atlas.z, atlas.w};
-
-    uint32_t frame = FlipbookFrame(fb, p.Age, t);
-    uint32_t frames = fb.FrameCount;
-    if (fb.RandomStartFrame)
-        frame = (frame + (uint32_t)(p.Seed * (float)frames)) % frames;
-
     float cellW = atlas.z / (float)fb.Columns;
     float cellH = atlas.w / (float)fb.Rows;
-    uint32_t col = frame % fb.Columns;
-    uint32_t row = frame / fb.Columns;
-    float top = atlas.y + (float)row * cellH;
-    return {atlas.x + (float)col * cellW, 1.0f - top - cellH, cellW, cellH};
+    float top = atlas.y + (float)(frame / fb.Columns) * cellH;
+    return {atlas.x + (float)(frame % fb.Columns) * cellW, 1.0f - top - cellH, cellW, cellH};
+}
+
+// This particle's flipbook frame rect, the next frame's (for FrameBlend), and how far to blend toward it.
+void FrameUVRects(const ParticleMaterial& material, const Particle& p, float t, glm::vec4& rect, glm::vec4& next,
+                  float& blend) {
+    const ParticleFlipbook& fb = material.Flipbook;
+    blend = 0.0f;
+    if (!fb.Enabled || material.Volume.Enabled) { // a volume uses the grid as depth slices instead
+        rect = next = AtlasUVRect(material);
+        return;
+    }
+    FlipbookSample sample = SampleFlipbook(fb, p.Age, p.Lifetime, t);
+    uint32_t frames = fb.FrameCount;
+    uint32_t start = fb.RandomStartFrame ? (uint32_t)(p.Seed * (float)frames) : 0u;
+    rect = CellUVRect(material, (sample.Frame + start) % frames);
+    if (fb.FrameBlend && sample.Next != sample.Frame) {
+        next = CellUVRect(material, (sample.Next + start) % frames);
+        blend = sample.Blend;
+    } else {
+        next = rect;
+    }
+}
+
+// FNV-1a over the inputs a gradient LUT is built from, so an edit (or a different layer at a reused address)
+// rebuilds it.
+uint64_t GradientMapHash(const ParticleGradientMap& map) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](const void* data, size_t size) {
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        for (size_t i = 0; i < size; i++)
+            h = (h ^ bytes[i]) * 1099511628211ull;
+    };
+    mix(&map.Source, sizeof(map.Source));
+    mix(&map.Resolution, sizeof(map.Resolution));
+    mix(map.TexturePath.data(), map.TexturePath.size());
+    for (const ParticleGradient::Key& key : map.Keys.Keys) {
+        mix(&key.Time, sizeof(key.Time));
+        mix(&key.Color, sizeof(key.Color));
+    }
+    return h;
+}
+
+// Resolution x 1 RGBA8 bins: the keys at each bin centre, or the texture's middle row averaged per bin.
+std::vector<uint8_t> BuildGradientLUT(const ParticleGradientMap& map) {
+    uint32_t bins = std::clamp(map.Resolution, 2u, ParticleGradientMap::kMaxResolution);
+    std::vector<uint8_t> pixels((size_t)bins * 4, 255);
+    auto write = [&](uint32_t bin, const glm::vec4& color) {
+        for (int c = 0; c < 4; c++)
+            pixels[(size_t)bin * 4 + c] = (uint8_t)(glm::clamp(color[c], 0.0f, 1.0f) * 255.0f + 0.5f);
+    };
+    if (map.Source == GradientMapSource::Keys) {
+        for (uint32_t i = 0; i < bins; i++)
+            write(i, map.Keys.Evaluate(((float)i + 0.5f) / (float)bins));
+        return pixels;
+    }
+    int width = 0, height = 0, channels = 0;
+    stbi_uc* image =
+        map.TexturePath.empty() ? nullptr : stbi_load(map.TexturePath.c_str(), &width, &height, &channels, 4);
+    if (!image) {
+        if (!map.TexturePath.empty())
+            WK_CORE_WARNING("ParticleRenderer - gradient map '{0}' failed to load", map.TexturePath);
+        return pixels; // white
+    }
+    const stbi_uc* row = image + (size_t)(height / 2) * width * 4;
+    for (uint32_t i = 0; i < bins; i++) {
+        int x0 = (int)((uint64_t)i * width / bins), x1 = std::max(x0 + 1, (int)((uint64_t)(i + 1) * width / bins));
+        glm::vec4 sum(0.0f);
+        for (int x = x0; x < x1; x++)
+            for (int c = 0; c < 4; c++)
+                sum[c] += row[(size_t)x * 4 + c] / 255.0f;
+        write(i, sum / (float)(x1 - x0));
+    }
+    stbi_image_free(image);
+    return pixels;
 }
 
 } // namespace
@@ -97,7 +169,9 @@ ParticleRenderer::ParticleRenderer(uint32_t maxParticles) : m_MaxParticles(maxPa
     // glVertexAttribDivisor path (same reason Renderer::SubmitInstanced and ChunkGeometryPool do).
     glGenBuffers(1, &m_InstanceVBO);
     glBindBuffer(GL_ARRAY_BUFFER, m_InstanceVBO);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)maxParticles * sizeof(InstanceData)), nullptr, GL_DYNAMIC_DRAW);
+    m_InstanceCapacity = std::max(maxParticles, 1u);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)m_InstanceCapacity * sizeof(InstanceData)), nullptr,
+                 GL_DYNAMIC_DRAW);
 
     struct Attribute {
         GLuint Location;
@@ -113,6 +187,8 @@ ParticleRenderer::ParticleRenderer(uint32_t maxParticles) : m_MaxParticles(maxPa
         {7, 4, offsetof(InstanceData, UVRect)},
         {8, 2, offsetof(InstanceData, ErosionThreshold)},
         {9, 3, offsetof(InstanceData, Axis)},
+        {10, 4, offsetof(InstanceData, UVRect2)},
+        {11, 4, offsetof(InstanceData, Extra2)},
     };
     for (const Attribute& a : attributes) {
         glEnableVertexAttribArray(a.Location);
@@ -163,6 +239,7 @@ ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles,
     m_AdditiveItems.clear();
 
     const glm::vec3 camPos = camera.GetPosition();
+    const glm::vec3 camForward = camera.GetForward();
     for (uint32_t i = 0; i < count; i++) {
         const Particle& p = particles[i];
         const ParticleLayer* layer = slots[p.LayerSlot].Layer();
@@ -171,6 +248,7 @@ ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles,
         float t = p.Lifetime > 0.0f ? glm::clamp(p.Age / p.Lifetime, 0.0f, 1.0f) : 1.0f;
         const ParticleAppearance& look = layer->Appearance;
 
+        const ParticleMaterial& material = layer->Material;
         DrawItem item;
         item.Slot = p.LayerSlot;
         item.Data.Center = p.Position;
@@ -179,19 +257,31 @@ ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles,
         item.Data.Rotation = p.Rotation;
         item.Data.Color = look.ColorOverLife.Evaluate(t);
         item.Data.Color.a *= look.AlphaOverLife.Evaluate(t);
-        item.Data.UVRect = FrameUVRect(layer->Material, p, t);
-        item.Data.ErosionThreshold = layer->Material.Erosion ? layer->Material.ErosionOverLife.Evaluate(t) : 0.0f;
+        FrameUVRects(material, p, t, item.Data.UVRect, item.Data.UVRect2, item.Data.Extra2.x);
+        item.Data.ErosionThreshold = material.Erosion ? material.ErosionOverLife.Evaluate(t) : 0.0f;
+        item.Data.Extra2.z = material.AlphaMap.Enabled ? material.AlphaMap.ThresholdOverLife.Evaluate(t) : 0.0f;
         item.Data.Seed = p.Seed;
         bool fixedAxis =
             look.Orientation == ParticleOrientation::AxisAligned || look.Orientation == ParticleOrientation::FacingAxis;
         item.Data.Axis = fixedAxis ? look.Axis : p.Axis;
 
-        if (layer->Material.Blend == ParticleBlend::Additive) {
-            m_AdditiveItems.push_back(item);
-        } else {
-            glm::vec3 d = p.Position - camPos;
-            item.SortKey = glm::dot(d, d);
-            m_AlphaItems.push_back(item);
+        bool additive = material.Blend == ParticleBlend::Additive;
+        // A volume draws a stack of camera-facing slices through its depth, each its own instance.
+        uint32_t slices = material.Volume.Enabled ? material.Volume.Slices : 1u;
+        for (uint32_t s = 0; s < slices; s++) {
+            DrawItem slice = item;
+            if (material.Volume.Enabled) {
+                float w = ((float)s + 0.5f) / (float)slices;
+                slice.Data.Center += camForward * ((w - 0.5f) * item.Data.Size);
+                slice.Data.Extra2.y = w;
+            }
+            if (additive) {
+                m_AdditiveItems.push_back(slice);
+            } else {
+                glm::vec3 d = slice.Data.Center - camPos;
+                slice.SortKey = glm::dot(d, d);
+                m_AlphaItems.push_back(slice);
+            }
         }
     }
 
@@ -212,8 +302,15 @@ ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles,
     BuildRuns(m_AlphaItems, false);
     BuildRuns(m_AdditiveItems, true);
 
-    uint32_t total = std::min((uint32_t)m_Instances.size(), m_MaxParticles);
+    // Volume slices can outnumber particles - grow the buffer (same GL name, so the VAO's pointers stay valid).
+    uint32_t total = (uint32_t)m_Instances.size();
     glBindBuffer(GL_ARRAY_BUFFER, m_InstanceVBO);
+    if (total > m_InstanceCapacity) {
+        while (m_InstanceCapacity < total)
+            m_InstanceCapacity *= 2;
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)m_InstanceCapacity * sizeof(InstanceData)), nullptr,
+                     GL_DYNAMIC_DRAW);
+    }
     glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)((size_t)total * sizeof(InstanceData)), m_Instances.data());
 
     m_Shader->Bind();
@@ -224,6 +321,8 @@ ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles,
     m_Shader->SetInt("u_Texture", 0);
     m_Shader->SetInt("u_Noise", 1);
     m_Shader->SetInt("u_SceneDepth", 2);
+    m_Shader->SetInt("u_GradientLUT", 3);
+    m_Shader->SetInt("u_AlphaMap", 4);
     m_Shader->SetFloat("u_Time", time);
     m_Shader->SetVec3("u_NearFar", glm::vec3(camera.GetNearClip(), camera.GetFarClip(), 0.0f));
     m_Noise->Bind(1);
@@ -294,13 +393,62 @@ void ParticleRenderer::DrawRun(const Run& run, const std::vector<ParticleSystem:
     m_Shader->SetVec3("u_DistortionParams",
                       glm::vec3(material.DistortionStrength, material.DistortionScale, material.DistortionScroll));
 
+    m_Shader->SetVec3("u_TextureTransform", glm::vec3(material.TextureOffset, glm::radians(material.TextureRotation)));
+    m_Shader->SetVec3("u_TextureScale", glm::vec3(material.TextureScale, 0.0f));
+    m_Shader->SetInt("u_AlphaSource", (int)material.AlphaSource);
+
+    bool gradient = material.GradientMap.Enabled;
+    m_Shader->SetInt("u_GradientMap", gradient ? 1 : 0);
+    if (gradient)
+        GradientLUT(*layer).Bind(3);
+
+    Ref<Texture> alphaMap = material.AlphaMap.Enabled && !material.AlphaMap.TexturePath.empty()
+                                ? AssetManager::GetTexture(material.AlphaMap.TexturePath)
+                                : nullptr;
+    m_Shader->SetInt("u_AlphaMapOn", alphaMap ? 1 : 0);
+    if (alphaMap) {
+        alphaMap->Bind(4);
+        m_Shader->SetInt("u_AlphaMapInvert", material.AlphaMap.Invert ? 1 : 0);
+        m_Shader->SetFloat("u_AlphaMapSoftness", material.AlphaMap.Softness);
+    }
+
+    const ParticleVolume& volume = material.Volume;
+    m_Shader->SetInt("u_Volume", volume.Enabled ? 1 : 0);
+    if (volume.Enabled) {
+        const ParticleFlipbook& fb = material.Flipbook;
+        const glm::vec4& atlas = material.AtlasRect;
+        // Top-left of the atlas in GL UV, plus one cell's size - particle.frag walks the grid from there.
+        m_Shader->SetVec3("u_VolumeOrigin", glm::vec3(atlas.x, 1.0f - atlas.y, 0.0f));
+        m_Shader->SetVec3("u_VolumeCell", glm::vec3(atlas.z / (float)fb.Columns, atlas.w / (float)fb.Rows, 0.0f));
+        m_Shader->SetVec3("u_VolumeGrid", glm::vec3((float)fb.Columns, (float)fb.FrameCount, 0.0f));
+        m_Shader->SetFloat("u_VolumeSliceAlpha", volume.Density / (float)volume.Slices);
+    }
+    glActiveTexture(GL_TEXTURE0); // other passes assume unit 0 is active
+
     if (run.Additive)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     else
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    uint32_t n = std::min(run.Count, m_MaxParticles - run.First);
+    uint32_t n = run.Count;
     glDrawElementsInstancedBaseInstance(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr, (GLsizei)n, run.First);
+}
+
+} // namespace Wankel
+
+namespace Wankel {
+
+Texture& ParticleRenderer::GradientLUT(const ParticleLayer& layer) {
+    const ParticleGradientMap& map = layer.Material.GradientMap;
+    uint64_t hash = GradientMapHash(map);
+    GradientCacheEntry& entry = m_GradientLUTs[&layer];
+    if (!entry.LUT || entry.Hash != hash) {
+        std::vector<uint8_t> pixels = BuildGradientLUT(map);
+        entry.LUT = CreateScope<Texture>(pixels.data(), (uint32_t)(pixels.size() / 4), 1u, TextureFormat::RGBA8);
+        entry.LUT->SetNearest(true);
+        entry.Hash = hash;
+    }
+    return *entry.LUT;
 }
 
 } // namespace Wankel
