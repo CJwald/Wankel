@@ -8,6 +8,8 @@
 #include "Wankel/Renderer/Renderer.h"
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtx/quaternion.hpp>
 
 #include <limits>
 
@@ -89,6 +91,14 @@ void ParticleSystem::Emit(const Ref<ParticleEffect>& effect, uint32_t layerIndex
         return;
 
     glm::vec3 axis = glm::dot(direction, direction) > 1e-8f ? glm::normalize(direction) : glm::vec3(0, 0, -1);
+    // FrameRotation turns the layer's emit frame (axis = its -Z) - conjugated so zero leaves everything as is.
+    glm::quat frameTurn(1.0f, 0.0f, 0.0f, 0.0f);
+    bool turned = em.FrameRotation != glm::vec3(0.0f);
+    if (turned) {
+        glm::quat frame = glm::rotation(glm::vec3(0.0f, 0.0f, -1.0f), axis);
+        frameTurn = frame * glm::quat(glm::radians(em.FrameRotation)) * glm::inverse(frame);
+        axis = glm::normalize(frameTurn * axis);
+    }
     uint16_t slot = AcquireSlot(effect, layerIndex);
     m_Slots[slot].LiveParticles += count;
 
@@ -103,9 +113,10 @@ void ParticleSystem::Emit(const Ref<ParticleEffect>& effect, uint32_t layerIndex
 
         glm::vec3 spawnPos = origin + em.LocalOffset;
         if (em.Shape == EmitShape::Box) {
-            spawnPos += glm::vec3(Random::Float(-em.BoxHalfExtents.x, em.BoxHalfExtents.x),
-                                  Random::Float(-em.BoxHalfExtents.y, em.BoxHalfExtents.y),
-                                  Random::Float(-em.BoxHalfExtents.z, em.BoxHalfExtents.z));
+            glm::vec3 jitter(Random::Float(-em.BoxHalfExtents.x, em.BoxHalfExtents.x),
+                             Random::Float(-em.BoxHalfExtents.y, em.BoxHalfExtents.y),
+                             Random::Float(-em.BoxHalfExtents.z, em.BoxHalfExtents.z));
+            spawnPos += turned ? frameTurn * jitter : jitter;
         }
 
         p.Position = spawnPos;
@@ -119,7 +130,8 @@ void ParticleSystem::Emit(const Ref<ParticleEffect>& effect, uint32_t layerIndex
         if (maxTravel < std::numeric_limits<float>::infinity() && speed > 1e-4f)
             p.Lifetime = glm::clamp(maxTravel / speed, 0.001f, p.Lifetime);
         p.Size = Random::Float(look.SizeMin, look.SizeMax);
-        p.Rotation = Random::Float(-look.StartRotationJitter, look.StartRotationJitter);
+        p.Rotation =
+            glm::radians(look.BaseRotation) + Random::Float(-look.StartRotationJitter, look.StartRotationJitter);
         p.AngularVelocity = Random::Float(look.AngularVelocityMin, look.AngularVelocityMax);
         p.Seed = Random::Float();
         p.LayerSlot = slot;

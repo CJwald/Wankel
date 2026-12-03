@@ -13,6 +13,8 @@ layout(location = 6) in vec4 aColor;
 layout(location = 7) in vec4 aUVRect; // u0, v0, du, dv
 layout(location = 8) in vec2 aExtra;  // erosion threshold, noise seed
 layout(location = 9) in vec3 aAxis;   // unit long axis (aligned modes) or quad normal (facing modes)
+layout(location = 10) in vec4 aUVRect2; // next flipbook frame (frame blending)
+layout(location = 11) in vec4 aExtra2;  // frame blend, volume slice depth, alpha-map threshold, -
 
 uniform mat4 u_ViewProjection;
 uniform vec3 u_CameraRight;
@@ -24,11 +26,15 @@ uniform vec3 u_CameraPos;
 uniform int u_Orientation;
 uniform float u_Aspect;
 uniform float u_StretchFactor;
+uniform vec3 u_TextureTransform; // offset.xy (quad UV), rotation (radians)
+uniform vec3 u_TextureScale;     // xy: texture size relative to the quad
 
-out vec2 v_UV;      // texture-space UV (atlas cell / flipbook frame)
-out vec2 v_QuadUV;  // 0..1 across the quad, for noise lookups
+out vec2 v_CellUV;  // 0..1 inside the texture cell after offset/rotation/scale (outside = no texture)
+out vec2 v_QuadUV;  // 0..1 across the quad, for noise and alpha-map lookups
 flat out vec4 v_UVRect;
+flat out vec4 v_UVRect2;
 flat out vec2 v_Extra;
+flat out vec4 v_Extra2;
 out vec4 v_Color;
 
 void main() {
@@ -60,9 +66,16 @@ void main() {
     }
 
     gl_Position = u_ViewProjection * vec4(world, 1.0);
-    v_UV = aUVRect.xy + aUV * aUVRect.zw;
+    // Texture transform: move, then turn and scale about the quad centre.
+    vec2 p = aUV - 0.5 - u_TextureTransform.xy;
+    float ts = sin(-u_TextureTransform.z);
+    float tc = cos(-u_TextureTransform.z);
+    p = vec2(p.x * tc - p.y * ts, p.x * ts + p.y * tc) / max(u_TextureScale.xy, vec2(1e-3));
+    v_CellUV = p + 0.5;
     v_QuadUV = aUV;
     v_UVRect = aUVRect;
+    v_UVRect2 = aUVRect2;
     v_Extra = aExtra;
+    v_Extra2 = aExtra2;
     v_Color = aColor;
 }

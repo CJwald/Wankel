@@ -2,6 +2,7 @@
 #include "Wankel/Particles/ParticleEffect.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Wankel {
 
@@ -16,17 +17,34 @@ void OrderRange(float& min, float& max, float floor) {
 
 } // namespace
 
-uint32_t FlipbookFrame(const ParticleFlipbook& flipbook, float age, float t) {
+FlipbookSample SampleFlipbook(const ParticleFlipbook& flipbook, float age, float lifetime, float t) {
     uint32_t frames = std::max(flipbook.FrameCount, 1u);
+    float position;
+    bool wraps;
     if (flipbook.Playback == FlipbookPlayback::FixedRate) {
-        auto frame = (uint32_t)(age * flipbook.FramesPerSecond);
-        return flipbook.Loop ? frame % frames : std::min(frame, frames - 1);
+        // The rate curve is integrated over the life, so slowing it holds the frame rather than jumping back.
+        float played =
+            lifetime > 0.0f ? lifetime * flipbook.RateOverLife.Integral(t) : age * flipbook.RateOverLife.Evaluate(0.0f);
+        position = std::max(played, 0.0f) * flipbook.FramesPerSecond;
+        wraps = flipbook.Loop;
+    } else {
+        float whole = flipbook.RateOverLife.Integral(1.0f);
+        float progress = whole > 1e-6f ? flipbook.RateOverLife.Integral(t) / whole : t;
+        position = std::max(progress, 0.0f) * flipbook.Cycles * (float)frames;
+        // A single cycle ends on the last frame instead of wrapping back to the first at t == 1.
+        wraps = flipbook.Cycles > 1.0f;
     }
-    float position = t * flipbook.Cycles * (float)frames;
-    // A single cycle ends on the last frame instead of wrapping back to the first at t == 1.
-    if (flipbook.Cycles <= 1.0f)
-        return std::min((uint32_t)position, frames - 1);
-    return (uint32_t)position % frames;
+    float last = (float)(frames - 1);
+    if (wraps)
+        position = std::fmod(position, (float)frames);
+    else
+        position = std::min(position, last);
+
+    FlipbookSample sample;
+    sample.Frame = std::min((uint32_t)position, frames - 1);
+    sample.Blend = position - (float)sample.Frame;
+    sample.Next = sample.Frame + 1 < frames ? sample.Frame + 1 : (wraps ? 0 : sample.Frame);
+    return sample;
 }
 
 void ParticleLayer::Validate() {
@@ -63,6 +81,20 @@ void ParticleLayer::Validate() {
     Material.ErosionSoftness = std::clamp(Material.ErosionSoftness, 0.001f, 1.0f);
     Material.ErosionOverLife.Sort();
     Material.DistortionScale = std::max(Material.DistortionScale, 0.01f);
+    fb.RateOverLife.Sort();
+    Material.TextureScale = glm::max(Material.TextureScale, glm::vec2(0.01f));
+
+    ParticleGradientMap& gm = Material.GradientMap;
+    gm.Keys.Sort();
+    if (gm.Keys.Keys.size() > ParticleGradientMap::kMaxResolution)
+        gm.Keys.Keys.resize(ParticleGradientMap::kMaxResolution);
+    gm.Resolution = std::clamp(gm.Resolution, std::max<uint32_t>(2u, (uint32_t)gm.Keys.Keys.size()),
+                               ParticleGradientMap::kMaxResolution);
+
+    Material.AlphaMap.ThresholdOverLife.Sort();
+    Material.AlphaMap.Softness = std::clamp(Material.AlphaMap.Softness, 0.001f, 1.0f);
+    Material.Volume.Slices = std::clamp(Material.Volume.Slices, 1u, 32u);
+    Material.Volume.Density = std::max(Material.Volume.Density, 0.0f);
 }
 
 } // namespace Wankel

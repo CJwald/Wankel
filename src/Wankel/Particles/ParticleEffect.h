@@ -48,6 +48,8 @@ struct ParticleEmission {
     float ConeAngleDegrees = 25.0f;  // half-angle, for EmitShape::Cone
     glm::vec3 BoxHalfExtents {0.0f}; // for EmitShape::Box
     glm::vec3 LocalOffset {0.0f};    // added to the emit origin, in world axes
+    // Degrees XYZ: turns the emit direction, cone and box about the emit axis's own frame (0 = unchanged).
+    glm::vec3 FrameRotation {0.0f};
 
     float LifetimeMin = 1.0f; // seconds
     float LifetimeMax = 1.0f;
@@ -76,6 +78,7 @@ struct ParticleAppearance {
     ParticleGradient ColorOverLife = ParticleGradient::Linear({1, 1, 1, 1}, {1, 1, 1, 0});
     ParticleCurve AlphaOverLife = ParticleCurve::Constant(1.0f); // multiplies the gradient's alpha
 
+    float BaseRotation = 0.0f;        // degrees of roll every particle starts with
     float StartRotationJitter = 0.0f; // +/- radians of random initial roll (billboards)
     float AngularVelocityMin = 0.0f;  // radians/sec
     float AngularVelocityMax = 0.0f;
@@ -97,15 +100,66 @@ struct ParticleFlipbook {
     float FramesPerSecond = 12.0f; // FixedRate: frame update rate
     bool Loop = false;             // FixedRate: wrap instead of holding the last frame
     bool RandomStartFrame = false;
+    ParticleCurve RateOverLife = ParticleCurve::Constant(1.0f); // playback speed multiplier over the life
+    bool FrameBlend = false;                                    // crossfade into the next frame
 };
 
-// Frame index (before RandomStartFrame) for a particle of the given age in seconds and normalized age t.
-uint32_t FlipbookFrame(const ParticleFlipbook& flipbook, float age, float t);
+// Where a particle is in its flipbook (before RandomStartFrame): Frame, the one after it, and how far toward it.
+struct FlipbookSample {
+    uint32_t Frame = 0;
+    uint32_t Next = 0;
+    float Blend = 0.0f;
+};
+FlipbookSample SampleFlipbook(const ParticleFlipbook& flipbook, float age, float lifetime, float t);
+inline uint32_t FlipbookFrame(const ParticleFlipbook& flipbook, float age, float lifetime, float t) {
+    return SampleFlipbook(flipbook, age, lifetime, t).Frame;
+}
+
+// Texture alpha as stored, or derived from brightness for textures painted on a black/white background.
+enum class ParticleAlphaSource : uint8_t { Texture, BlackTransparent, WhiteTransparent };
+
+enum class GradientMapSource : uint8_t { Keys, Texture };
+
+// Recolors the texture: its grey value (luminance) looks up a color gradient split into Resolution bins.
+struct ParticleGradientMap {
+    static constexpr uint32_t kMaxResolution = 256;
+
+    bool Enabled = false;
+    GradientMapSource Source = GradientMapSource::Keys;
+    std::string TexturePath;              // Source == Texture: read along its middle row, left = black
+    uint32_t Resolution = kMaxResolution; // bins; few bins = hard steps. Never fewer than the key count
+    ParticleGradient Keys = ParticleGradient::Linear({0, 0, 0, 1}, {1, 1, 1, 1});
+};
+
+// Grey mask over the quad, dissolved by a threshold over life: 0 = fully shown, 1 = fully hidden.
+struct ParticleAlphaMap {
+    bool Enabled = false;
+    std::string TexturePath;
+    bool Invert = false;
+    ParticleCurve ThresholdOverLife = ParticleCurve::Constant(0.0f);
+    float Softness = 0.1f;
+};
+
+// Pseudo-volumetric: each particle draws Slices camera-facing quads through a volume whose depth slices are
+// the Flipbook grid's cells (FrameCount = depth). Flipbook animation is off while this is on.
+struct ParticleVolume {
+    bool Enabled = false;
+    uint32_t Slices = 8;
+    float Density = 1.0f; // total opacity through the stack
+};
 
 struct ParticleMaterial {
     std::string TexturePath;                      // empty = the built-in soft round sprite
     glm::vec4 AtlasRect {0.0f, 0.0f, 1.0f, 1.0f}; // x, y, w, h in UV space, y measured from the image top
+    ParticleAlphaSource AlphaSource = ParticleAlphaSource::Texture;
+    // Moves the texture inside the quad (quad UV units / degrees about its centre / tiles per quad side).
+    glm::vec2 TextureOffset {0.0f};
+    float TextureRotation = 0.0f;
+    glm::vec2 TextureScale {1.0f};
     ParticleFlipbook Flipbook;
+    ParticleGradientMap GradientMap;
+    ParticleAlphaMap AlphaMap;
+    ParticleVolume Volume;
     ParticleBlend Blend = ParticleBlend::Alpha;
     float EmissiveStrength = 1.0f; // multiplies rgb - above 1 for bright additive effects
 
