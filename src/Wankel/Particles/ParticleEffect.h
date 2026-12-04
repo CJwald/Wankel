@@ -12,8 +12,8 @@ namespace Wankel {
 
 enum class EmitShape : uint8_t {
     Point,  // every particle leaves along the emit axis
-    Cone,   // random direction within ConeAngleDegrees of the emit axis
-    Sphere, // random direction on the unit sphere (emit axis ignored)
+    Cone,   // random direction within ConeAngleDegrees of the emit axis, from a disc of Radius around it
+    Sphere, // from anywhere within Radius (or its surface), flying outward; Radius 0 = random directions
     Box     // origin jittered within +/-BoxHalfExtents, direction along the emit axis
 };
 
@@ -46,6 +46,8 @@ struct ParticleEmission {
 
     EmitShape Shape = EmitShape::Cone;
     float ConeAngleDegrees = 25.0f;  // half-angle, for EmitShape::Cone
+    float Radius = 0.0f;             // Sphere: spawn ball radius; Cone: base disc radius (0 = from the origin)
+    bool SurfaceOnly = false;        // Sphere: on the shell only; Cone: on the disc's rim only
     glm::vec3 BoxHalfExtents {0.0f}; // for EmitShape::Box
     glm::vec3 LocalOffset {0.0f};    // added to the emit origin, in world axes
     // Degrees XYZ: turns the emit direction, cone and box about the emit axis's own frame (0 = unchanged).

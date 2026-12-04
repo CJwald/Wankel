@@ -11,6 +11,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp>
 
+#include <cmath>
 #include <limits>
 
 namespace Wankel {
@@ -106,12 +107,25 @@ void ParticleSystem::Emit(const Ref<ParticleEffect>& effect, uint32_t layerIndex
         Particle& p = m_Pool[m_AliveCount++];
 
         glm::vec3 dir = axis;
-        if (em.Shape == EmitShape::Cone)
-            dir = Random::DirectionInCone(axis, em.ConeAngleDegrees);
-        else if (em.Shape == EmitShape::Sphere)
-            dir = Random::DirectionOnSphere();
-
         glm::vec3 spawnPos = origin + em.LocalOffset;
+        if (em.Shape == EmitShape::Cone) {
+            dir = Random::DirectionInCone(axis, em.ConeAngleDegrees);
+            if (em.Radius > 0.0f) {
+                // Uniform over the disc (sqrt), or on its rim, in the plane perpendicular to the emit axis.
+                glm::vec3 helper = std::fabs(axis.y) < 0.99f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+                glm::vec3 tangent = glm::normalize(glm::cross(helper, axis));
+                glm::vec3 bitangent = glm::cross(axis, tangent);
+                float angle = Random::Float(0.0f, 6.2831853f);
+                float r = em.SurfaceOnly ? em.Radius : em.Radius * std::sqrt(Random::Float());
+                spawnPos += (tangent * std::cos(angle) + bitangent * std::sin(angle)) * r;
+            }
+        } else if (em.Shape == EmitShape::Sphere) {
+            // Outward from the centre; uniform through the ball's volume (cube root), or on its shell.
+            dir = Random::DirectionOnSphere();
+            float r = em.SurfaceOnly ? em.Radius : em.Radius * std::cbrt(Random::Float());
+            spawnPos += dir * r;
+        }
+
         if (em.Shape == EmitShape::Box) {
             glm::vec3 jitter(Random::Float(-em.BoxHalfExtents.x, em.BoxHalfExtents.x),
                              Random::Float(-em.BoxHalfExtents.y, em.BoxHalfExtents.y),

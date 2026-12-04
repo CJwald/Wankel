@@ -52,6 +52,7 @@ void ParticleLayer::Validate() {
     em.Rate = std::max(em.Rate, 0.0f);
     em.StartDelay = std::max(em.StartDelay, 0.0f);
     em.ConeAngleDegrees = std::clamp(em.ConeAngleDegrees, 0.0f, 180.0f);
+    em.Radius = std::max(em.Radius, 0.0f);
     em.BoxHalfExtents = glm::max(em.BoxHalfExtents, glm::vec3(0.0f));
     OrderRange(em.LifetimeMin, em.LifetimeMax, 0.001f); // a zero lifetime would divide by zero in t = age/life
     OrderRange(em.SpeedMin, em.SpeedMax, 0.0f);

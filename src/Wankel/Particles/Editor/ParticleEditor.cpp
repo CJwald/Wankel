@@ -1157,6 +1157,13 @@ void ParticleEditor::DrawProperties() {
         changed |= EnumCombo(Prop("Shape"), em.Shape, kShapeNames);
         if (em.Shape == EmitShape::Cone)
             changed |= ImGui::SliderFloat(Prop("Cone angle"), &em.ConeAngleDegrees, 0.0f, 180.0f, "%.1f deg");
+        if (em.Shape == EmitShape::Cone || em.Shape == EmitShape::Sphere) {
+            bool sphere = em.Shape == EmitShape::Sphere;
+            changed |= ImGui::DragFloat(Prop(sphere ? "Radius" : "Base radius"), &em.Radius, 0.01f, 0.0f, 1000.0f);
+            changed |= ImGui::Checkbox(Prop(sphere ? "Surface only" : "Rim only"), &em.SurfaceOnly);
+            ImGui::TextDisabled(sphere ? "Spawns inside the ball (or on its shell), flying outward."
+                                       : "Spawns across a disc around the emit axis (or on its rim).");
+        }
         if (em.Shape == EmitShape::Box)
             changed |= ImGui::DragFloat3(Prop("Box half extents"), &em.BoxHalfExtents.x, 0.01f, 0.0f, 100.0f);
         changed |= ImGui::DragFloat3(Prop("Local offset"), &em.LocalOffset.x, 0.01f);
