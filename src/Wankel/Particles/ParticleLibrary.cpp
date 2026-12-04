@@ -157,6 +157,8 @@ json LayerJson(const ParticleLayer& layer) {
           {"StartDelay", em.StartDelay},
           {"Shape", EnumName(em.Shape, kShapeNames)},
           {"ConeAngleDegrees", em.ConeAngleDegrees},
+          {"Radius", em.Radius},
+          {"SurfaceOnly", em.SurfaceOnly},
           {"BoxHalfExtents", Vec(em.BoxHalfExtents)},
           {"LocalOffset", Vec(em.LocalOffset)},
           {"FrameRotation", Vec(em.FrameRotation)},
@@ -245,6 +247,8 @@ ParticleLayer LayerFromJson(const json& j) {
         Read(e, "StartDelay", em.StartDelay);
         ReadEnum(e, "Shape", em.Shape, kShapeNames);
         Read(e, "ConeAngleDegrees", em.ConeAngleDegrees);
+        Read(e, "Radius", em.Radius);
+        Read(e, "SurfaceOnly", em.SurfaceOnly);
         Read(e, "BoxHalfExtents", em.BoxHalfExtents);
         Read(e, "LocalOffset", em.LocalOffset);
         Read(e, "FrameRotation", em.FrameRotation);
