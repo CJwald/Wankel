@@ -103,8 +103,8 @@ struct Material {
     glm::vec3 Emissive {0.0f, 0.0f, 0.0f}; // added post-lighting; default off, costs nothing unused
 
     // Multiplies the final fragment alpha (see cube.frag) - 1 = fully opaque (every material that
-    // doesn't touch this). No dedicated transparent/sorted pass yet (see Renderer::SubmitTransparent's
-    // placeholder below); relies on the existing opaque path's always-on blend state, same tier of
+    // doesn't touch this). No sorted transparent pass; apps draw these after opaque with SetDepthWrite(false),
+    // relying on the opaque path's always-on blend state, same tier of
     // transparency the Structure Builder's translucent air markers already get via baked vertex alpha.
     // Appended last so every existing positional Material{...} initializer keeps compiling unchanged.
     float Alpha = 1.0f;
@@ -229,8 +229,8 @@ public:
     static void SetScissorRect(const glm::vec2& min, const glm::vec2& max, uint32_t screenWidth, uint32_t screenHeight);
     static void ClearScissorRect();
 
-    // Transparent Mesh Pass Eventually?
-    // static void SubmitTransparent()...
+    // Off while drawing translucent meshes after the opaque ones, so they don't hide what's behind/inside them.
+    static void SetDepthWrite(bool enabled);
 
     static void Draw(const Mesh& mesh);
     static void Clear();

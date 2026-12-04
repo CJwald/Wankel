@@ -540,6 +540,10 @@ void UploadPerDrawTransform(Shader* shader, const glm::mat4& transform, const Me
 
 } // namespace
 
+void Renderer::SetDepthWrite(bool enabled) {
+    glDepthMask(enabled ? GL_TRUE : GL_FALSE);
+}
+
 void Renderer::Submit(const glm::mat4& transform, const Mesh& mesh, Shader* shader, const Material& material) {
     UploadSharedDrawState(shader, material, /*useVertexColor=*/false);
     UploadPerDrawTransform(shader, transform, mesh);
