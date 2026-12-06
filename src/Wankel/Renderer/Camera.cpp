@@ -1,5 +1,6 @@
 #include "wkpch.h"
 #include "Wankel/Renderer/Camera.h"
+#include "Wankel/Renderer/Renderer.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/quaternion.hpp>
 
@@ -92,6 +93,8 @@ glm::mat4 Camera::GetViewMatrix() const {
 }
 
 glm::mat4 Camera::GetProjectionMatrix() const {
+    if (Renderer::IsReverseDepth())
+        return glm::perspectiveZO(glm::radians(m_FOV), m_Aspect, m_Far, m_Near); // near -> 1, far -> 0
     return glm::perspective(glm::radians(m_FOV), m_Aspect, m_Near, m_Far);
 }
 

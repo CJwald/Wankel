@@ -324,7 +324,7 @@ ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles,
     m_Shader->SetInt("u_GradientLUT", 3);
     m_Shader->SetInt("u_AlphaMap", 4);
     m_Shader->SetFloat("u_Time", time);
-    m_Shader->SetVec3("u_NearFar", glm::vec3(camera.GetNearClip(), camera.GetFarClip(), 0.0f));
+    m_Shader->SetVec3("u_NearFar", glm::vec3(camera.GetNearClip(), camera.GetFarClip(), Renderer::IsReverseDepth() ? 1.0f : 0.0f));
     m_Noise->Bind(1);
 
     // Scene depth only gets copied on frames where a visible layer actually wants soft particles.

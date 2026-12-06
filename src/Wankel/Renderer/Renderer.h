@@ -234,6 +234,10 @@ public:
 
     static void Draw(const Mesh& mesh);
     static void Clear();
+    // True once Init found glClipControl (GL 4.5): camera depth is reversed 0..1 (near = 1, far = 0, GEQUAL),
+    // which with a float depth buffer (RenderTarget) keeps precision nearly uniform out to the far plane.
+    // Shadow passes keep the classic -1..1 / LEQUAL conventions.
+    static bool IsReverseDepth();
     static void OnWindowResize(uint32_t width, uint32_t height);
     static void SetFog(const FogSettings& fog);
     static void SetLight(const LightSettings& light);

@@ -16,7 +16,7 @@ uniform sampler2D u_Noise;      // tiling value noise (r)
 uniform sampler2D u_SceneDepth; // opaque scene depth, only bound when a batch uses soft particles
 uniform float u_Emissive;       // rgb multiplier, > 1 for bright additive effects
 uniform float u_Time;
-uniform vec3 u_NearFar; // camera near, far
+uniform vec3 u_NearFar; // camera near, far, reversed depth (1/0)
 
 // Per batch (one layer) - each feature is skipped entirely unless the layer's material enables it.
 uniform int u_Soft;
@@ -39,8 +39,10 @@ uniform vec3 u_VolumeGrid;   // columns, depth slices
 uniform float u_VolumeSliceAlpha;
 
 float LinearDepth(float depth) {
-    float z = depth * 2.0 - 1.0;
     float n = u_NearFar.x, f = u_NearFar.y;
+    if (u_NearFar.z > 0.5)
+        return n * f / (n + depth * (f - n)); // reversed 0..1: near = 1, far = 0
+    float z = depth * 2.0 - 1.0;
     return 2.0 * n * f / (f + n - z * (f - n));
 }
 

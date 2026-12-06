@@ -49,12 +49,16 @@ void LinuxWindow::Init(const WindowProps& props) {
         ++s_GLFWWindowCount;
     }
 
-    // 4.3 core - needed for SSBOs + glMultiDrawElementsIndirect (chunk draw-call batching).
+    // 4.3 core is required (SSBOs + glMultiDrawElementsIndirect); 4.5 adds glClipControl for reversed-Z depth.
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
     m_Window = glfwCreateWindow((int)props.Width, (int)props.Height, m_Data.Title.c_str(), nullptr, nullptr);
+    if (!m_Window) {
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+        m_Window = glfwCreateWindow((int)props.Width, (int)props.Height, m_Data.Title.c_str(), nullptr, nullptr);
+    }
     if (!m_Window) {
         WK_CORE_ERROR("Failed to create GLFW window!");
         throw std::runtime_error("GLFW window creation failed");

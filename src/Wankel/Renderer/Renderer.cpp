@@ -125,6 +125,7 @@ struct RendererData {
     int SceneDepthWidth = 0;
     int SceneDepthHeight = 0;
     bool SceneDepthUseCopy = false; // blit rejected (depth formats differ) - copy via glCopyTexSubImage2D
+    bool SceneDepthFloat = false;   // allocated as DEPTH32F_STENCIL8, matching a RenderTarget source
 };
 
 constexpr uint32_t kSunShadowUnit = 6; // after TerrainMaterials' units 1-5
@@ -132,6 +133,16 @@ constexpr uint32_t kSkyShadowUnit = 7;
 
 
 static RendererData s_Data;
+static bool s_ReverseDepth = false;
+
+// Shadow maps keep the classic conventions (their matrices are glm::ortho and the sampling math expects -1..1).
+static void UseClassicDepth(bool classic) {
+    if (!s_ReverseDepth)
+        return;
+    glClipControl(GL_LOWER_LEFT, classic ? GL_NEGATIVE_ONE_TO_ONE : GL_ZERO_TO_ONE);
+    glClearDepth(classic ? 1.0 : 0.0);
+    glDepthFunc(classic ? GL_LEQUAL : GL_GEQUAL);
+}
 static constexpr size_t kMaxDebugVertices = 65536;
 static constexpr size_t kMaxTextVertices = 256 * 6; // 256 glyphs/quads per SubmitText call
 static constexpr size_t kMaxInstancesPerDraw =
@@ -159,6 +170,13 @@ void Renderer::Init() {
     // at the same depth (see BeginConditionalRender) doesn't fail its own depth test - see
     // OcclusionQuery.h/the occlusion-culling render-loop comments for why this pairing is needed.
     glDepthFunc(GL_LEQUAL);
+    if (GLAD_GL_VERSION_4_5 && glClipControl) {
+        glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+        glClearDepth(0.0);
+        glDepthFunc(GL_GEQUAL); // the reversed twin of LEQUAL, same reason
+        s_ReverseDepth = true;
+    }
+    WK_CORE_INFO("Renderer: {0} depth", s_ReverseDepth ? "reversed-Z" : "standard");
     glEnable(GL_CULL_FACE);
     //glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
     //glDisable(GL_CULL_FACE);
@@ -1033,6 +1051,10 @@ void Renderer::Clear() {
 }
 
 
+bool Renderer::IsReverseDepth() {
+    return s_ReverseDepth;
+}
+
 void Renderer::OnWindowResize(uint32_t width, uint32_t height) {
     glViewport(0, 0, width, height);
 }
@@ -1067,6 +1089,7 @@ void Renderer::BeginShadowPass(const ShadowMap& target, const glm::mat4& view, c
 
     glBindFramebuffer(GL_FRAMEBUFFER, target.GetFramebufferID());
     glViewport(0, 0, (GLsizei)target.GetResolution(), (GLsizei)target.GetResolution());
+    UseClassicDepth(true);
     glClear(GL_DEPTH_BUFFER_BIT);
     glCullFace(cullFrontFaces ? GL_FRONT : GL_BACK);
     glEnable(GL_POLYGON_OFFSET_FILL);
@@ -1083,8 +1106,16 @@ uint32_t Renderer::CaptureSceneDepth() {
     GLint source = 0;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &source);
 
+    // A depth blit needs matching formats: the screen is D24S8, a RenderTarget is DEPTH32F_STENCIL8.
+    GLint componentType = GL_UNSIGNED_NORMALIZED;
+    if (source != 0)
+        glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                              GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &componentType);
+    bool floatDepth = componentType == GL_FLOAT;
+
     // Grow-only, so alternating between the screen and a smaller preview target doesn't reallocate every frame.
-    if (!s_Data.SceneDepthTexture || width > s_Data.SceneDepthWidth || height > s_Data.SceneDepthHeight) {
+    if (!s_Data.SceneDepthTexture || width > s_Data.SceneDepthWidth || height > s_Data.SceneDepthHeight ||
+        floatDepth != s_Data.SceneDepthFloat) {
         int allocWidth = std::max(width, s_Data.SceneDepthWidth);
         int allocHeight = std::max(height, s_Data.SceneDepthHeight);
         if (!s_Data.SceneDepthFBO)
@@ -1093,9 +1124,13 @@ uint32_t Renderer::CaptureSceneDepth() {
             glDeleteTextures(1, &s_Data.SceneDepthTexture);
         glGenTextures(1, &s_Data.SceneDepthTexture);
         glBindTexture(GL_TEXTURE_2D, s_Data.SceneDepthTexture);
-        // Matches the default framebuffer's usual D24S8, which a depth blit requires.
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, allocWidth, allocHeight, 0, GL_DEPTH_STENCIL,
-                     GL_UNSIGNED_INT_24_8, nullptr);
+        if (floatDepth)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH32F_STENCIL8, allocWidth, allocHeight, 0, GL_DEPTH_STENCIL,
+                         GL_FLOAT_32_UNSIGNED_INT_24_8_REV, nullptr);
+        else
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, allocWidth, allocHeight, 0, GL_DEPTH_STENCIL,
+                         GL_UNSIGNED_INT_24_8, nullptr);
+        s_Data.SceneDepthFloat = floatDepth;
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -1138,6 +1173,7 @@ void Renderer::EndShadowPass() {
         return;
     glDisable(GL_POLYGON_OFFSET_FILL);
     glCullFace(GL_BACK);
+    UseClassicDepth(false);
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)s_Data.SavedFramebuffer);
     glViewport(s_Data.SavedViewport[0], s_Data.SavedViewport[1], s_Data.SavedViewport[2], s_Data.SavedViewport[3]);
     s_Data.View = s_Data.SavedView;
