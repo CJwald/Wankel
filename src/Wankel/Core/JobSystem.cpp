@@ -7,9 +7,26 @@
 #include <queue>
 #include <thread>
 
+#if defined(WK_PLATFORM_WINDOWS)
+#include <windows.h>
+#elif defined(WK_PLATFORM_LINUX)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
 namespace Wankel {
 
 namespace {
+
+// Workers yield to the main thread under contention, so a big generation burst can't starve the frame.
+void LowerCurrentThreadPriority() {
+#if defined(WK_PLATFORM_WINDOWS)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#elif defined(WK_PLATFORM_LINUX)
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5); // per-thread nice on Linux
+#endif
+}
 
 std::vector<std::thread> s_Workers;
 std::mutex s_JobMutex;
@@ -51,6 +68,7 @@ std::queue<std::function<void()>>& MainThreadQueue() {
 }
 
 void WorkerLoop() {
+    LowerCurrentThreadPriority();
     for (;;) {
         JobEntry entry;
         {
@@ -81,10 +99,9 @@ void WorkerLoop() {
 
 void JobSystem::Init(unsigned int threadCount) {
     if (threadCount == 0) {
-        // Reserve one core for the main thread - see docs/VoxelJobSystemTODO.md step 5. Guards the
-        // 0-or-1-core case explicitly rather than letting `hw - 1` underflow as unsigned.
+        // Leave two hardware threads free: the main thread plus the GL driver/OS. Clamped >= 1 for small CPUs.
         unsigned int hw = std::thread::hardware_concurrency();
-        threadCount = hw > 1 ? hw - 1 : 1;
+        threadCount = hw > 2 ? hw - 2 : 1;
     }
 
     s_Stop = false;
