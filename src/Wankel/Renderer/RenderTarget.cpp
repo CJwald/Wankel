@@ -46,8 +46,9 @@ void RenderTarget::Allocate() {
 
     glGenTextures(1, &m_Depth);
     glBindTexture(GL_TEXTURE_2D, m_Depth);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, (GLsizei)m_Width, (GLsizei)m_Height, 0, GL_DEPTH_STENCIL,
-                 GL_UNSIGNED_INT_24_8, nullptr);
+    // Float depth: with reversed-Z (Renderer::IsReverseDepth) precision stays nearly uniform with distance.
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH32F_STENCIL8, (GLsizei)m_Width, (GLsizei)m_Height, 0, GL_DEPTH_STENCIL,
+                 GL_FLOAT_32_UNSIGNED_INT_24_8_REV, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, 0);
