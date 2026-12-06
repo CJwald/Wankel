@@ -9,8 +9,8 @@ namespace Wankel {
 // must instead go through SubmitMainThread(), drained once per frame by Application::Run().
 class JobSystem {
 public:
-    // threadCount == 0 picks hardware_concurrency()-1 (one core reserved for the main thread, clamped
-    // >= 1) worker threads.
+    // threadCount == 0 picks hardware_concurrency()-2 worker threads (main thread + driver/OS left free, clamped
+    // >= 1). Workers run below normal priority so the main thread always wins under contention.
     static void Init(unsigned int threadCount = 0);
     static void Shutdown();
 
