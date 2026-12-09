@@ -108,6 +108,24 @@ void Mesh::Bind() const {
     m_VertexArray->Bind();
 }
 
+glm::vec3 Mesh::GetBoundsMin() const {
+    if (m_Vertices.empty())
+        return glm::vec3(0.0f);
+    glm::vec3 result = m_Vertices.front().Position;
+    for (const Vertex& v : m_Vertices)
+        result = glm::min(result, v.Position);
+    return result;
+}
+
+glm::vec3 Mesh::GetBoundsMax() const {
+    if (m_Vertices.empty())
+        return glm::vec3(0.0f);
+    glm::vec3 result = m_Vertices.front().Position;
+    for (const Vertex& v : m_Vertices)
+        result = glm::max(result, v.Position);
+    return result;
+}
+
 uint32_t Mesh::GetIndexCount() const {
     return m_IndexBuffer->GetCount();
 }

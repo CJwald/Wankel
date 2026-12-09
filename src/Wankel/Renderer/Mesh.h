@@ -69,6 +69,9 @@ public:
     void Bind() const;
 
     uint32_t GetIndexCount() const;
+    // Axis-aligned bounds of the vertex positions as given (before any quantizing); zero for an empty mesh.
+    glm::vec3 GetBoundsMin() const;
+    glm::vec3 GetBoundsMax() const;
     std::unique_ptr<Mesh> CreateMirrored(bool mirrorX, bool mirrorY, bool mirrorZ) const;
 
     // Renderer::Submit/SubmitInstanced fold these into the model matrix so a quantized position

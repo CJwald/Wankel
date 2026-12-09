@@ -21,10 +21,18 @@ Ref<Mesh> AssetManager::GetMesh(const std::string& path) {
     if (it != s_Meshes.end())
         return it->second;
 
-    // MeshLoader::Load returns a unique_ptr; release() + wrap is the
-    // standard way to hand a uniquely-owned resource over to a shared_ptr
-    // without a redundant copy/move-then-copy of the underlying Mesh.
-    Ref<Mesh> mesh(MeshLoader::Load(path).release());
+    // A bad path (empty, missing, unsupported, unreadable) logs once and caches null, like GetFont - callers
+    // fall back rather than the whole app aborting on a typo in a data file.
+    Ref<Mesh> mesh;
+    if (path.empty()) {
+        WK_CORE_ERROR("AssetManager: GetMesh called with an empty path");
+    } else {
+        try {
+            mesh = Ref<Mesh>(MeshLoader::Load(path).release());
+        } catch (const std::exception& e) {
+            WK_CORE_ERROR("AssetManager: failed to load mesh '{0}': {1}", path, e.what());
+        }
+    }
     s_Meshes[path] = mesh;
     return mesh;
 }
@@ -93,7 +101,7 @@ Ref<Mesh> AssetManager::GetMirroredMesh(const std::string& sourcePath, bool mirr
 
     return GetOrCreateMesh(key, [&]() {
         Ref<Mesh> source = GetMesh(sourcePath);
-        return Ref<Mesh>(source->CreateMirrored(mirrorX, mirrorY, mirrorZ).release());
+        return source ? Ref<Mesh>(source->CreateMirrored(mirrorX, mirrorY, mirrorZ).release()) : nullptr;
     });
 }
 
