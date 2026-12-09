@@ -21,14 +21,9 @@ class Texture;
 // each distinct asset exactly once, hand out a shared Ref<> to every
 // caller after that.
 //
-// GetMesh/GetShader intentionally let a load failure propagate as an
-// exception (matches today's actual behavior for both - there's no
-// fallback/placeholder mesh or shader, so a missing file is genuinely
-// startup-fatal, caught by EntryPoint.h's top-level handler). GetFont
-// instead catches, logs, and returns nullptr - matching the one ad hoc
-// try/catch that already existed around Font::Load before this, since a
-// missing font is meant to degrade gracefully (HUD text just doesn't
-// render) rather than take down the whole app.
+// GetMesh, GetMirroredMesh and GetFont catch a load failure, log it and return (and cache) nullptr, so a bad
+// path in a data file degrades (nothing drawn) instead of aborting; callers must handle null. GetShader still
+// lets a failure propagate - there's no fallback shader.
 class AssetManager {
 public:
     static Ref<Mesh> GetMesh(const std::string& path);
