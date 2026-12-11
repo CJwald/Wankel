@@ -269,6 +269,10 @@ Phase 1 is now fully cleared — remaining work is Phase 2/3 below.
       errors, stable run. Actually hearing the two distinct beeps on click/hit is still a
       manual check only you can do (no audio-capture tooling available here, same
       constraint as the screenshot situation for visuals).
+      **Positional playback added:** `AudioSystem::PlayAt` (miniaudio's spatializer: stereo pan
+      around the `SetListener` position/facing, linear fade from min to max distance, no
+      doppler, skipped when out of range), a pitch argument, `SetMasterVolume`, 32 voices
+      that reuse a finished voice before stealing the oldest. The notes below predate it.
       **Still open:** no spatialization/3D positioning (deliberately disabled for these
       one-shot UI-style beeps via `MA_SOUND_FLAG_NO_SPATIALIZATION`, but a future
       `AudioSource` component for positioned SFX would need it), no streaming/music/looping
