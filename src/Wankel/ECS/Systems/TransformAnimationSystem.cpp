@@ -5,19 +5,13 @@
 #include "Wankel/ECS/Components.h"
 #include "Wankel/ECS/Scene.h"
 
+#include "Wankel/Math/MatrixRotation.h"
+
 #include <glm/gtx/quaternion.hpp>
 
 namespace Wankel {
 
-namespace {
-
-// Rotation of a possibly-scaled matrix - quat_cast needs orthonormal columns.
-glm::quat RotationOf(const glm::mat4& m) {
-    glm::mat3 r(glm::normalize(glm::vec3(m[0])), glm::normalize(glm::vec3(m[1])), glm::normalize(glm::vec3(m[2])));
-    return glm::normalize(glm::quat_cast(r));
-}
-
-} // namespace
+using Math::RotationOf;
 
 void TransformAnimationSystem::Update(Scene& scene, float dt) {
     auto& registry = scene.Registry();
