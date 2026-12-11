@@ -5,6 +5,7 @@
 #include "Wankel/ECS/Scene.h"
 #include "Wankel/ECS/Components.h"
 #include "Wankel/ECS/Components/MotionProfile.h"
+#include "Wankel/Math/MatrixRotation.h"
 
 //#include <glm/gtx/quaternion.hpp>
 
@@ -25,7 +26,7 @@ void CameraSystem::Update(Scene& scene, Camera& camera) {
         camera.SetPosition(position);
 
         // ROTATION
-        glm::quat rotation = glm::quat_cast(transform.FinalTransform);
+        glm::quat rotation = Math::RotationOf(transform.FinalTransform);
         camera.SetOrientation(rotation);
 
         camera.SetFOV(cam.FOV);

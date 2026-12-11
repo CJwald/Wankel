@@ -4,6 +4,7 @@
 #include "Wankel/ECS/Scene.h"
 #include "Wankel/ECS/Components.h"
 #include "Wankel/ECS/Components/MotionProfile.h"
+#include "Wankel/Math/MatrixRotation.h"
 //#include "Wankel/Math/SecondOrderDynamics.h"
 
 #include <glm/gtx/quaternion.hpp>
@@ -29,7 +30,7 @@ void KinematicsSystem::Update(Scene& scene, float dt) {
         kc.WorldAcceleration = (newVel - kc.WorldVelocity) / glm::max(dt, 1e-6f);
         kc.WorldVelocity = newVel;
 
-        glm::quat currentRot = glm::quat_cast(tc.WorldTransform);
+        glm::quat currentRot = Math::RotationOf(tc.WorldTransform);
         glm::quat delta = currentRot * glm::inverse(kc.PreviousWorldRotation);
 
         float angle = glm::angle(delta);

@@ -5,6 +5,7 @@
 #include "Wankel/ECS/Components.h"
 #include "Wankel/ECS/Components/MotionProfile.h"
 #include "Wankel/Math/SecondOrderDynamics.h"
+#include "Wankel/Math/MatrixRotation.h"
 
 #include <glm/gtx/quaternion.hpp>
 
@@ -60,7 +61,7 @@ void ProceduralAnimationSystem::Update(Scene& scene, float dt) {
         auto& kc = view.get<Kinematics>(entity);
         auto& anim = view.get<MeshAnimation>(entity);
 
-        glm::quat worldRot = glm::quat_cast(tc.WorldTransform);
+        glm::quat worldRot = Math::RotationOf(tc.WorldTransform);
         glm::quat invRot = glm::inverse(worldRot);
 
         glm::vec3 localVel = invRot * kc.WorldVelocity;
