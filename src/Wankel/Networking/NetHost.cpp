@@ -4,6 +4,8 @@
 
 // Single-header ENet - the implementation must be generated in exactly one translation unit.
 #define ENET_IMPLEMENTATION
+// The default (_old) IP parser on Windows writes IPv4 into an IPv6 address unmapped, so connecting by IP never sends.
+#define ENET_FEATURE_ADDRESS_MAPPING
 #include <enet.h>
 
 #include "NetSerialize.h"
@@ -190,6 +192,10 @@ void NetHost::Shutdown() {
         std::lock_guard<std::mutex> lock(m_Impl->EnetMutex);
         enet_host_destroy(m_Impl->Host);
         m_Impl->Host = nullptr;
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_Impl->PeersMutex);
+        m_Impl->PeersById.clear(); // their ENetPeers died with the host; a later Init starts clean
     }
     enet_deinitialize();
 }
