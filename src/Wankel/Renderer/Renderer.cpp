@@ -183,6 +183,7 @@ void Renderer::Init() {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glCullFace(GL_BACK);
+    glVertexAttribI4ui(kSurfaceIdLocation, 0, 0, 0, 0); // what a mesh without SurfaceId reads (context state)
 
     // DEBUG PASS GPU OBJECTS
     glGenVertexArrays(1, &s_Data.DebugVAO);
