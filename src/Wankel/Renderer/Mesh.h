@@ -21,7 +21,12 @@ struct Vertex {
     // unchanged and just pick up this default via C++ aggregate-init rules.
     glm::vec3 Normal {0.0f, 1.0f, 0.0f};
     TerrainMaterialWeights MaterialWeights {}; // terrain only - see TerrainMaterialWeights
+    uint16_t SurfaceId = 0; // opaque per-vertex id (e.g. a game's block id); reaches shaders at kSurfaceIdLocation
 };
+
+// Vertex attribute location of SurfaceId (a `uint`) in quantized meshes and the chunk pools. Meshes without it
+// read 0 (Renderer::Init sets that generic value).
+inline constexpr unsigned int kSurfaceIdLocation = 14;
 
 // Vertex plus ColorOther, for the CPU voxel color split-sharpness path - see SplitQuantizedVertex
 // in QuantizedVertex.h for the full rationale. Only marching-cubes terrain meshers ever produce
@@ -34,6 +39,7 @@ struct SplitVertex {
     glm::vec4 ColorOther {1.0f};
     TerrainMaterialWeights MaterialWeights {};
     TerrainMaterialWeights MaterialWeightsOther {}; // same "flat trick" as ColorOther
+    uint16_t SurfaceId = 0;                         // see Vertex::SurfaceId
 };
 
 class Mesh {

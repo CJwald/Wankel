@@ -44,6 +44,7 @@
 // -----------------------------
 #include "Wankel/Renderer/Renderer.h"
 #include "Wankel/Renderer/Shader.h" // Maybe remove in the future
+#include "Wankel/Renderer/StorageBuffer.h"
 #include "Wankel/Renderer/Camera.h"
 
 // -----------------------------

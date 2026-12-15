@@ -64,7 +64,7 @@ Mesh::Mesh(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& ind
 
     VertexBufferLayout layout;
     layout.PushUShort(3, "a_Position");
-    layout.PushPadding(2); // see QuantizedVertex's own comment - keeps Color/PackedNormal 4-byte aligned
+    layout.PushPadding(2); // SurfaceId, set up as an integer attribute below
     layout.PushFloat(4, "a_Color");
     layout.PushPackedNormal("a_Normal");
 
@@ -79,6 +79,9 @@ Mesh::Mesh(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& ind
         glVertexAttribPointer(6 + i, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(QuantizedVertex),
                               (void*)(offsetof(QuantizedVertex, MaterialWeights) + i * 4));
     }
+    glEnableVertexAttribArray(kSurfaceIdLocation);
+    glVertexAttribIPointer(kSurfaceIdLocation, 1, GL_UNSIGNED_SHORT, sizeof(QuantizedVertex),
+                           (void*)offsetof(QuantizedVertex, SurfaceId));
 
     m_VertexArray->SetIndexBuffer(*m_IndexBuffer);
 }

@@ -83,6 +83,9 @@ void SplitChunkGeometryPool::BindVertexLayout() {
         glVertexAttribPointer(6 + i, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SplitQuantizedVertex),
                               (void*)(base + (i % kTerrainMaterialWeightVec4s) * 4));
     }
+    glEnableVertexAttribArray(kSurfaceIdLocation);
+    glVertexAttribIPointer(kSurfaceIdLocation, 1, GL_UNSIGNED_SHORT, sizeof(SplitQuantizedVertex),
+                           (void*)offsetof(SplitQuantizedVertex, SurfaceId));
 
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_IndexIBO);
 

@@ -30,7 +30,7 @@ inline uint32_t PackNormal(const glm::vec3& n) {
 #pragma pack(push, 1)
 struct QuantizedVertex {
     uint16_t Position[3];  // offset 0, 6 bytes
-    uint16_t Padding = 0;  // offset 6, 2 bytes - pushes Color to offset 8 (4-byte aligned)
+    uint16_t SurfaceId = 0; // offset 6, 2 bytes - Vertex::SurfaceId; also keeps Color 4-byte aligned
     glm::vec4 Color;       // offset 8, 16 bytes
     uint32_t PackedNormal; // offset 24, 4 bytes (4-byte aligned)
     std::array<uint8_t, kMaxTerrainMaterialSlots> MaterialWeights; // offset 28, 16 bytes - four ubyte4 attributes
@@ -57,6 +57,7 @@ inline std::vector<QuantizedVertex> BuildQuantizedVertices(const std::vector<Ver
         qv.Position[2] = QuantizeComponent(v.Position.z, min.z, extent.z);
         qv.Color = v.Color;
         qv.PackedNormal = PackNormal(v.Normal);
+        qv.SurfaceId = v.SurfaceId;
         qv.MaterialWeights = v.MaterialWeights.Slots;
         packed.push_back(qv);
     }
@@ -74,7 +75,7 @@ inline std::vector<QuantizedVertex> BuildQuantizedVertices(const std::vector<Ver
 #pragma pack(push, 1)
 struct SplitQuantizedVertex {
     uint16_t Position[3];  // offset 0, 6 bytes
-    uint16_t Padding = 0;  // offset 6, 2 bytes - pushes Color to offset 8 (4-byte aligned)
+    uint16_t SurfaceId = 0; // offset 6, 2 bytes - Vertex::SurfaceId; also keeps Color 4-byte aligned
     glm::vec4 Color;       // offset 8, 16 bytes
     uint32_t PackedNormal; // offset 24, 4 bytes
     glm::vec4 ColorOther;  // offset 28, 16 bytes
@@ -96,6 +97,7 @@ inline std::vector<SplitQuantizedVertex> BuildSplitQuantizedVertices(const std::
         qv.Position[2] = QuantizeComponent(v.Position.z, min.z, extent.z);
         qv.Color = v.Color;
         qv.PackedNormal = PackNormal(v.Normal);
+        qv.SurfaceId = v.SurfaceId;
         qv.ColorOther = v.ColorOther;
         qv.MaterialWeights = v.MaterialWeights.Slots;
         qv.MaterialWeightsOther = v.MaterialWeightsOther.Slots;
