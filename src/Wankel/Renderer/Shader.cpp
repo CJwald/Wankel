@@ -195,6 +195,14 @@ void Shader::SetMat3(const std::string& name, const glm::mat3& matrix) {
     glUniformMatrix3fv(loc, 1, GL_FALSE, glm::value_ptr(matrix));
 }
 
+void Shader::SetVec2(const std::string& name, const glm::vec2& value) {
+    glUniform2fv(GetUniformLocation(name), 1, glm::value_ptr(value));
+}
+
+void Shader::SetVec4(const std::string& name, const glm::vec4& value) {
+    glUniform4fv(GetUniformLocation(name), 1, glm::value_ptr(value));
+}
+
 void Shader::SetVec3(const std::string& name, const glm::vec3& value) {
     int loc = GetUniformLocation(name);
     glUniform3fv(loc, 1, glm::value_ptr(value));

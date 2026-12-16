@@ -26,6 +26,12 @@ class RenderTarget;
 // extension - zero extra mesh data, but only usable when IsBarycentricExtensionSupported().
 enum class VoxelSplitMode : uint8_t { Off, CpuSplit, GpuSplit };
 
+// How a screen-space draw combines with what's under it. Multiply and Screen expect the shader to output colour
+// premultiplied by alpha (they ignore alpha otherwise).
+enum class BlendMode : uint8_t { Normal, Additive, Multiply, Screen, Premultiplied };
+
+class Shader;
+
 struct FogSettings {
     glm::vec3 Color = {0.12f, 0.1f, 0.2f};
 
@@ -188,6 +194,17 @@ public:
     // after EndScene(), same spot the ImGui pass runs.
     static void SubmitText(const std::string& text, const Ref<Font>& font, const glm::vec2& screenPos,
                            uint32_t screenWidth, uint32_t screenHeight, const glm::vec3& color = {1.0f, 1.0f, 1.0f});
+    static void SubmitText(const std::string& text, const Ref<Font>& font, const glm::vec2& screenPos,
+                           uint32_t screenWidth, uint32_t screenHeight, const glm::vec4& color);
+
+    // A pixel-space quad (Y-down) drawn with the caller's shader, which takes a_Position (location 0, pixels),
+    // a_UV (location 1, (0,0) at min, (1,1) at max) and a mat4 u_Projection that this sets. Bind its other
+    // uniforms and textures first. Immediate, like SubmitScreenQuad.
+    static void SubmitScreenShaderQuad(Shader& shader, const glm::vec2& min, const glm::vec2& max, uint32_t screenWidth,
+                                       uint32_t screenHeight);
+
+    // Blend state for the screen-space Submit* calls after it; Normal is the engine's default.
+    static void SetBlendMode(BlendMode mode);
 
     // Screen-space filled rectangle (pixels, Y-down, origin top-left) - same conventions/call timing as
     // SubmitText above. Solid color via `color`/`alpha` (blending is enabled globally in Init(), so
@@ -215,6 +232,15 @@ public:
     // Gaussian-blurs whatever is already drawn to the bound framebuffer (half-res separable passes, then
     // upsampled back) - e.g. behind a full-screen menu. Immediate, like SubmitScreenQuad; call before drawing the UI.
     static void BlurScreen(uint32_t screenWidth, uint32_t screenHeight, float radius = 1.5f, int iterations = 3);
+
+    // BlurScreen's blur of the bound framebuffer, left in a texture instead of drawn back: sample it at
+    // screenUV * UVScale (screenUV (0,0) = bottom-left). Valid until the next blur call.
+    struct BlurredScreen {
+        uint32_t TextureID = 0;
+        glm::vec2 UVScale {1.0f};
+    };
+    static BlurredScreen BlurScreenToTexture(uint32_t screenWidth, uint32_t screenHeight, float radius = 1.5f,
+                                             int iterations = 3);
 
     // Stretches `target`'s color over the whole default framebuffer (linear filter) - e.g. a scene rendered
     // at a lower/higher resolution than the window, before the UI is drawn on top at native resolution.
