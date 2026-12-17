@@ -92,7 +92,17 @@ glm::mat4 Camera::GetViewMatrix() const {
     return rotation * translation;
 }
 
+void Camera::SetOrthographic(float width, float height) {
+    m_OrthoSize = {width, height};
+}
+
 glm::mat4 Camera::GetProjectionMatrix() const {
+    if (IsOrthographic()) {
+        glm::vec2 half = m_OrthoSize * 0.5f;
+        if (Renderer::IsReverseDepth())
+            return glm::orthoZO(-half.x, half.x, -half.y, half.y, m_Far, m_Near);
+        return glm::ortho(-half.x, half.x, -half.y, half.y, m_Near, m_Far);
+    }
     if (Renderer::IsReverseDepth())
         return glm::perspectiveZO(glm::radians(m_FOV), m_Aspect, m_Far, m_Near); // near -> 1, far -> 0
     return glm::perspective(glm::radians(m_FOV), m_Aspect, m_Near, m_Far);

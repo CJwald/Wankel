@@ -745,7 +745,12 @@ void Renderer::SubmitScreenLines(const std::vector<DebugLine>& lines, uint32_t s
 
 void Renderer::SubmitText(const std::string& text, const Ref<Font>& font, const glm::vec2& screenPos,
                           uint32_t screenWidth, uint32_t screenHeight, const glm::vec3& color) {
-    if (!font || text.empty())
+    SubmitText(text, font, screenPos, screenWidth, screenHeight, glm::vec4(color, 1.0f));
+}
+
+void Renderer::SubmitText(const std::string& text, const Ref<Font>& font, const glm::vec2& screenPos,
+                          uint32_t screenWidth, uint32_t screenHeight, const glm::vec4& color) {
+    if (!font || text.empty() || color.a <= 0.0f)
         return;
 
     // A 0-sized viewport (e.g. a minimized/iconified window - GLFW commonly
@@ -790,7 +795,8 @@ void Renderer::SubmitText(const std::string& text, const Ref<Font>& font, const 
 
     s_Data.TextShader->Bind();
     s_Data.TextShader->SetMat4("u_Projection", projection);
-    s_Data.TextShader->SetVec3("u_Color", color);
+    s_Data.TextShader->SetVec3("u_Color", glm::vec3(color));
+    s_Data.TextShader->SetFloat("u_Alpha", color.a);
     font->GetAtlasTexture()->Bind(0);
     s_Data.TextShader->SetInt("u_FontAtlas", 0);
 
@@ -845,12 +851,11 @@ void Renderer::SubmitScreenQuad(const glm::vec2& min, const glm::vec2& max, cons
 }
 
 
-void Renderer::BlurScreen(uint32_t screenWidth, uint32_t screenHeight, float radius, int iterations) {
-    if (screenWidth == 0 || screenHeight == 0 || iterations <= 0)
-        return;
-    GLint source = 0;
+// The blur passes shared by BlurScreen and BlurScreenToTexture: the bound framebuffer, downsampled and blurred into
+// BlurTexture[0]. Leaves the blur shader and screen VAO bound and the GL state BlurScreen restores.
+static glm::vec2 RunBlurPasses(uint32_t screenWidth, uint32_t screenHeight, float radius, int iterations,
+                               GLint& source, GLint* viewport) {
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &source);
-    GLint viewport[4];
     glGetIntegerv(GL_VIEWPORT, viewport);
 
     int width = std::max((int)screenWidth / 2, 1), height = std::max((int)screenHeight / 2, 1);
@@ -875,7 +880,9 @@ void Renderer::BlurScreen(uint32_t screenWidth, uint32_t screenHeight, float rad
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    // Downsample the screen into target 0 (linear blit = a free 2x box filter).
+    // Downsample the screen into target 0 (linear blit = a free 2x box filter). Blits obey the scissor test.
+    GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)source);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_Data.BlurFBO[0]);
     glBlitFramebuffer(0, 0, (GLint)screenWidth, (GLint)screenHeight, 0, 0, width, height, GL_COLOR_BUFFER_BIT,
@@ -904,6 +911,17 @@ void Renderer::BlurScreen(uint32_t screenWidth, uint32_t screenHeight, float rad
         pass(0, 1, {1.0f, 0.0f});
         pass(1, 0, {0.0f, 1.0f});
     }
+    if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+    return uvScale;
+}
+
+void Renderer::BlurScreen(uint32_t screenWidth, uint32_t screenHeight, float radius, int iterations) {
+    if (screenWidth == 0 || screenHeight == 0 || iterations <= 0)
+        return;
+    GLint source = 0;
+    GLint viewport[4];
+    glm::vec2 uvScale = RunBlurPasses(screenWidth, screenHeight, radius, iterations, source, viewport);
 
     // Upsample the result back over the source framebuffer.
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)source);
@@ -918,6 +936,63 @@ void Renderer::BlurScreen(uint32_t screenWidth, uint32_t screenHeight, float rad
     glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
 }
+
+Renderer::BlurredScreen Renderer::BlurScreenToTexture(uint32_t screenWidth, uint32_t screenHeight, float radius,
+                                                      int iterations) {
+    if (screenWidth == 0 || screenHeight == 0 || iterations <= 0)
+        return {};
+    GLint source = 0;
+    GLint viewport[4];
+    glm::vec2 uvScale = RunBlurPasses(screenWidth, screenHeight, radius, iterations, source, viewport);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)source);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glEnable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    return {s_Data.BlurTexture[0], uvScale};
+}
+
+void Renderer::SubmitScreenShaderQuad(Shader& shader, const glm::vec2& min, const glm::vec2& max,
+                                      uint32_t screenWidth, uint32_t screenHeight) {
+    if (screenWidth == 0 || screenHeight == 0)
+        return;
+    // UV (0,0) at min (top-left), (1,1) at max.
+    const glm::vec4 vertices[6] = {{min.x, min.y, 0.0f, 0.0f}, {max.x, min.y, 1.0f, 0.0f}, {max.x, max.y, 1.0f, 1.0f},
+                                   {min.x, min.y, 0.0f, 0.0f}, {max.x, max.y, 1.0f, 1.0f}, {min.x, max.y, 0.0f, 1.0f}};
+    VertexArray::BindID(s_Data.ScreenTextureVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, s_Data.ScreenTextureVBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
+    shader.Bind();
+    shader.SetMat4("u_Projection", glm::ortho(0.0f, (float)screenWidth, (float)screenHeight, 0.0f));
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void Renderer::SetBlendMode(BlendMode mode) {
+    glBlendEquation(GL_FUNC_ADD);
+    switch (mode) {
+        case BlendMode::Additive:
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            break;
+        case BlendMode::Multiply: // dst * mix(1, src, srcAlpha)
+            glBlendFuncSeparate(GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+            break;
+        case BlendMode::Screen:
+            glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ZERO, GL_ONE);
+            break;
+        case BlendMode::Premultiplied:
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            break;
+        default:
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            break;
+    }
+}
+
 
 
 void Renderer::SubmitScreenTriangle(const glm::vec2& p0, const glm::vec2& p1, const glm::vec2& p2,

@@ -16,6 +16,9 @@ public:
     void SetAspect(const float& aspect);
     void SetNearClip(const float& nearClip);
     void SetFarClip(const float& farClip);
+    // An orthographic projection `width` x `height` world units across (e.g. screen pixels); 0 x 0 = perspective.
+    void SetOrthographic(float width, float height);
+    bool IsOrthographic() const { return m_OrthoSize.x > 0.0f && m_OrthoSize.y > 0.0f; }
     const glm::vec3& GetPosition() const;
 
     // Rotation
@@ -49,6 +52,7 @@ private:
     float m_FOV;
     float m_Aspect;
     float m_Near, m_Far;
+    glm::vec2 m_OrthoSize {0.0f};
 
     uint32_t m_CullingMask = 0xFFFFFFFFu;
 };
