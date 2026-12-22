@@ -65,7 +65,7 @@ struct PlayerController {
 
     float LookDeltaX = 0.0f;
     float LookDeltaY = 0.0f;
-    float RollInput = 0.0f;
+    float RollInput = 0.0f; // roll rate as a multiple of RollSpeed, signed (+ = right)
     glm::vec3 MoveInput {0.0f};
 
     LookMode Mode = LookMode::FPS;

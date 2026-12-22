@@ -30,9 +30,7 @@ void PlayerControllerSystem::Update(Scene& scene, float dt) {
         float dx = controller.LookDeltaX;
         float dy = controller.LookDeltaY;
 
-        float rollMag = controller.RollInput;
-
-        rollMag = glm::clamp(rollMag, -1.0f, 1.0f);
+        float rollMag = controller.RollInput; // a multiple of RollSpeed: the client's own sensitivity can exceed 1
 
         glm::vec3 forward = controller.Orientation * glm::vec3(0, 0, -1);
         glm::vec3 right = controller.Orientation * glm::vec3(1, 0, 0);
