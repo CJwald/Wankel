@@ -853,8 +853,8 @@ void Renderer::SubmitScreenQuad(const glm::vec2& min, const glm::vec2& max, cons
 
 // The blur passes shared by BlurScreen and BlurScreenToTexture: the bound framebuffer, downsampled and blurred into
 // BlurTexture[0]. Leaves the blur shader and screen VAO bound and the GL state BlurScreen restores.
-static glm::vec2 RunBlurPasses(uint32_t screenWidth, uint32_t screenHeight, float radius, int iterations,
-                               GLint& source, GLint* viewport) {
+static glm::vec2 RunBlurPasses(uint32_t screenWidth, uint32_t screenHeight, float radius, int iterations, GLint& source,
+                               GLint* viewport, const glm::vec4* region = nullptr) {
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &source);
     glGetIntegerv(GL_VIEWPORT, viewport);
 
@@ -882,7 +882,24 @@ static glm::vec2 RunBlurPasses(uint32_t screenWidth, uint32_t screenHeight, floa
 
     // Downsample the screen into target 0 (linear blit = a free 2x box filter). Blits obey the scissor test.
     GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    GLint scissorBox[4];
+    glGetIntegerv(GL_SCISSOR_BOX, scissorBox);
     glDisable(GL_SCISSOR_TEST);
+    if (region) {
+        // Each pass reads 4 taps of `radius` texels either way, so stale texels outside this box reach in at most
+        // that far per pass: padding by the total keeps the region itself clean.
+        int reach = (int)std::ceil(4.0f * radius * (float)iterations) + 2;
+        int x0 = (int)std::floor(region->x * 0.5f) - reach;
+        int x1 = (int)std::ceil(region->z * 0.5f) + reach;
+        int y0 = (int)std::floor(((float)screenHeight - region->w) * 0.5f) - reach; // GL is bottom-left
+        int y1 = (int)std::ceil(((float)screenHeight - region->y) * 0.5f) + reach;
+        x0 = std::clamp(x0, 0, width);
+        x1 = std::clamp(x1, 0, width);
+        y0 = std::clamp(y0, 0, height);
+        y1 = std::clamp(y1, 0, height);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(x0, y0, std::max(x1 - x0, 0), std::max(y1 - y0, 0));
+    }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)source);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_Data.BlurFBO[0]);
     glBlitFramebuffer(0, 0, (GLint)screenWidth, (GLint)screenHeight, 0, 0, width, height, GL_COLOR_BUFFER_BIT,
@@ -911,8 +928,11 @@ static glm::vec2 RunBlurPasses(uint32_t screenWidth, uint32_t screenHeight, floa
         pass(0, 1, {1.0f, 0.0f});
         pass(1, 0, {0.0f, 1.0f});
     }
+    glScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
     if (scissor)
         glEnable(GL_SCISSOR_TEST);
+    else
+        glDisable(GL_SCISSOR_TEST);
     return uvScale;
 }
 
@@ -938,12 +958,12 @@ void Renderer::BlurScreen(uint32_t screenWidth, uint32_t screenHeight, float rad
 }
 
 Renderer::BlurredScreen Renderer::BlurScreenToTexture(uint32_t screenWidth, uint32_t screenHeight, float radius,
-                                                      int iterations) {
+                                                      int iterations, const glm::vec4* region) {
     if (screenWidth == 0 || screenHeight == 0 || iterations <= 0)
         return {};
     GLint source = 0;
     GLint viewport[4];
-    glm::vec2 uvScale = RunBlurPasses(screenWidth, screenHeight, radius, iterations, source, viewport);
+    glm::vec2 uvScale = RunBlurPasses(screenWidth, screenHeight, radius, iterations, source, viewport, region);
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)source);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     glBindTexture(GL_TEXTURE_2D, 0);

@@ -239,8 +239,10 @@ public:
         uint32_t TextureID = 0;
         glm::vec2 UVScale {1.0f};
     };
+    // region (top-left pixels: min x, min y, max x, max y) blurs only that area, enough to sample inside it;
+    // the texture outside it is stale.
     static BlurredScreen BlurScreenToTexture(uint32_t screenWidth, uint32_t screenHeight, float radius = 1.5f,
-                                             int iterations = 3);
+                                             int iterations = 3, const glm::vec4* region = nullptr);
 
     // Stretches `target`'s color over the whole default framebuffer (linear filter) - e.g. a scene rendered
     // at a lower/higher resolution than the window, before the UI is drawn on top at native resolution.
