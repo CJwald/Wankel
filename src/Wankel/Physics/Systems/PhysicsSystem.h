@@ -7,6 +7,9 @@
 namespace Wankel {
 
 class Scene;
+struct Transform;
+struct Rigidbody;
+struct CollisionManifold;
 
 // A constant per-frame force applied to every non-static Rigidbody (see PhysicsSystem::Update) -
 // off by default so existing scenes/entities are unaffected until something opts in (e.g.
@@ -26,6 +29,7 @@ struct GravitySettings {
     // PhysicsSystem::Update's friction block. A surface at or under this angle never lets anything
     // slide down it, regardless of how low that surface's Friction is; steeper surfaces are unchanged
     // (governed by Friction as before).
+    // Walking bodies also climb anything up to it at full speed (PhysicsSystem::ResolveWalkableGround).
     float SlopeSlideCutoffDegrees = 50.0f;
 };
 
@@ -71,6 +75,8 @@ public:
 
 private:
     void RebuildStaticGrid(Scene& scene);
+    bool ResolveWalkableGround(entt::registry& registry, entt::entity a, entt::entity b, Transform& ta, Transform& tb,
+                               Rigidbody& rba, Rigidbody* rbb, bool bIsStatic, const CollisionManifold& manifold) const;
     void RebuildDynamicGrid(Scene& scene);
 
     SpatialHashGrid m_DynamicGrid {1.0f}; // cell size ~ cube size, rebuilt every Update()
