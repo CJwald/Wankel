@@ -78,6 +78,9 @@ public:
     // Axis-aligned bounds of the vertex positions as given (before any quantizing); zero for an empty mesh.
     glm::vec3 GetBoundsMin() const;
     glm::vec3 GetBoundsMax() const;
+    // Half the bounds' diagonal around their centre: a sphere holding every vertex.
+    glm::vec3 GetBoundsCenter() const { return (m_BoundsMin + m_BoundsMax) * 0.5f; }
+    float GetBoundsRadius() const { return glm::length(m_BoundsMax - m_BoundsMin) * 0.5f; }
     std::unique_ptr<Mesh> CreateMirrored(bool mirrorX, bool mirrorY, bool mirrorZ) const;
 
     // Renderer::Submit/SubmitInstanced fold these into the model matrix so a quantized position
@@ -102,6 +105,10 @@ private:
 
     glm::vec3 m_QuantizeMin {0.0f};
     glm::vec3 m_QuantizeExtent {1.0f};
+    glm::vec3 m_BoundsMin {0.0f}; // cached from m_Vertices, which never change except through UpdateData
+    glm::vec3 m_BoundsMax {0.0f};
+
+    void ComputeBounds();
 };
 
 } // namespace Wankel

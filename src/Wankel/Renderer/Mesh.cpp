@@ -24,6 +24,7 @@ namespace Wankel {
 
 Mesh::Mesh(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices)
     : m_Vertices(vertices), m_Indices(indices), m_IndexCount((uint32_t)indices.size()) {
+    ComputeBounds();
     m_VertexArray = std::make_unique<VertexArray>();
     m_VertexArray->Bind();
 
@@ -53,6 +54,7 @@ Mesh::Mesh(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& ind
            const glm::vec3& quantizeMax)
     : m_Vertices(vertices), m_Indices(indices), m_IndexCount((uint32_t)indices.size()), m_QuantizeMin(quantizeMin),
       m_QuantizeExtent(quantizeMax - quantizeMin) {
+    ComputeBounds();
     m_VertexArray = std::make_unique<VertexArray>();
     m_VertexArray->Bind();
 
@@ -93,6 +95,7 @@ void Mesh::UpdateData(const std::vector<Vertex>& vertices, const std::vector<uin
     m_IndexCount = (uint32_t)indices.size();
     m_QuantizeMin = quantizeMin;
     m_QuantizeExtent = quantizeMax - quantizeMin;
+    ComputeBounds();
 
     // No VAO/attribute rework needed - glVertexAttribPointer bound to these buffers' GL object IDs
     // at construction time stays valid across a later respecify, as long as the layout shape
@@ -111,22 +114,20 @@ void Mesh::Bind() const {
     m_VertexArray->Bind();
 }
 
+void Mesh::ComputeBounds() {
+    m_BoundsMin = m_BoundsMax = m_Vertices.empty() ? glm::vec3(0.0f) : m_Vertices.front().Position;
+    for (const Vertex& v : m_Vertices) {
+        m_BoundsMin = glm::min(m_BoundsMin, v.Position);
+        m_BoundsMax = glm::max(m_BoundsMax, v.Position);
+    }
+}
+
 glm::vec3 Mesh::GetBoundsMin() const {
-    if (m_Vertices.empty())
-        return glm::vec3(0.0f);
-    glm::vec3 result = m_Vertices.front().Position;
-    for (const Vertex& v : m_Vertices)
-        result = glm::min(result, v.Position);
-    return result;
+    return m_BoundsMin;
 }
 
 glm::vec3 Mesh::GetBoundsMax() const {
-    if (m_Vertices.empty())
-        return glm::vec3(0.0f);
-    glm::vec3 result = m_Vertices.front().Position;
-    for (const Vertex& v : m_Vertices)
-        result = glm::max(result, v.Position);
-    return result;
+    return m_BoundsMax;
 }
 
 uint32_t Mesh::GetIndexCount() const {

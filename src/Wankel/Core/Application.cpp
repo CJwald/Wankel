@@ -72,17 +72,28 @@ void Application::Run() {
     using Clock = std::chrono::steady_clock;
     auto tickStart = Clock::now();
 
+    // Smoothed like Scene's system timings, so the readout is steady.
+    auto lap = [](Clock::time_point& mark, float& average) {
+        auto now = Clock::now();
+        average += (std::chrono::duration<float, std::milli>(now - mark).count() - average) * 0.1f;
+        mark = now;
+    };
+
     while (m_Running) {
+        auto mark = Clock::now();
         JobSystem::RunMainThreadQueue();
+        lap(mark, m_FrameTimings.MainThreadJobsMs);
 
         if (!m_Spec.Headless) {
             InputSystem::PollControllers();
             m_Window->OnUpdate();
             Renderer::Clear();
+            lap(mark, m_FrameTimings.WindowMs);
         }
 
         for (Layer* layer : m_LayerStack)
             layer->OnUpdate();
+        lap(mark, m_FrameTimings.LayersMs);
 
         if (!m_Spec.Headless) {
             Input::ResetMouseDelta();
@@ -93,6 +104,7 @@ void Application::Run() {
                 layer->OnImGuiRender(); // optional but recommended
 
             m_ImGuiLayer->End();
+            lap(mark, m_FrameTimings.ImGuiMs);
         } else {
             auto tickDuration = std::chrono::duration<double>(1.0 / m_Spec.TargetTickRate);
             auto nextTick = tickStart + std::chrono::duration_cast<Clock::duration>(tickDuration);
