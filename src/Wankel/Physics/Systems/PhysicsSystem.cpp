@@ -285,6 +285,9 @@ void PhysicsSystem::Update(Scene& scene, float dt) {
             float invMassB = bIsStatic ? 0.0f : 1.0f / glm::max(rbbPtr->Mass, kMinMass);
             float invMassSum = invMassA + invMassB;
 
+            if (ResolveWalkableGround(registry, a, b, ta, tb, rba, rbbPtr, bIsStatic, manifold))
+                continue;
+
             // POSITION SOLVE - split penetration correction proportional to
             // each body's inverse mass (heavier moves less). This is a
             // strict generalization of the old fixed-share split: it
@@ -380,6 +383,42 @@ void PhysicsSystem::Update(Scene& scene, float dt) {
 
     registry.view<Transform, Rigidbody>().each(
         [](Transform& t, Rigidbody& rb) { rb.SimulatedPosition = t.LocalPosition; });
+}
+
+// A walking body (Movement, gravity owning its vertical) on static ground no steeper than SlopeSlideCutoffDegrees
+// is lifted out vertically and only loses the vertical part of its velocity, so a slope costs it no speed.
+bool PhysicsSystem::ResolveWalkableGround(entt::registry& registry, entt::entity a, entt::entity b, Transform& ta,
+                                          Transform& tb, Rigidbody& rba, Rigidbody* rbb, bool bIsStatic,
+                                          const CollisionManifold& manifold) const {
+    if (!Gravity.Enabled || rba.IsStatic == bIsStatic)
+        return false;
+    bool aWalks = !rba.IsStatic;
+    entt::entity walker = aWalks ? a : b;
+    Rigidbody& rb = aWalks ? rba : *rbb;
+    Transform& t = aWalks ? ta : tb;
+    auto* movement = registry.try_get<Movement>(walker);
+    if (!movement || rb.GravityScale <= 0.0f || glm::abs(movement->MoveIntent.y) >= 0.001f)
+        return false;
+    glm::vec3 up = aWalks ? -manifold.Normal : manifold.Normal; // from the ground toward the walker
+    if (glm::length(up) < 1e-5f)
+        return false;
+    up = glm::normalize(up);
+    if (up.y < glm::cos(glm::radians(Gravity.SlopeSlideCutoffDegrees)) || up.y < 0.05f)
+        return false;
+
+    t.LocalPosition.y += manifold.Penetration / up.y;
+    float into = glm::dot(rb.Velocity, up);
+    bool moving = glm::length(movement->MoveIntent) > 0.001f;
+    if (into < 0.0f) {
+        rb.Velocity.y -= into / up.y;
+    } else if (moving && rb.Velocity.y <= 0.5f) {
+        // Walking downhill: follow the surface instead of stepping off it.
+        float along = -(up.x * rb.Velocity.x + up.z * rb.Velocity.z) / up.y;
+        rb.Velocity.y = glm::min(rb.Velocity.y, along);
+    }
+    if (!moving)
+        rb.Velocity = up * glm::max(glm::dot(rb.Velocity, up), 0.0f); // standing: no slide at all
+    return true;
 }
 
 void PhysicsSystem::Interpolate(Scene& scene, float alpha) {
