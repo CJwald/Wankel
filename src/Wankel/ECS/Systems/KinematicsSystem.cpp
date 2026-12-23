@@ -33,13 +33,13 @@ void KinematicsSystem::Update(Scene& scene, float dt) {
         glm::quat currentRot = Math::RotationOf(tc.WorldTransform);
         glm::quat delta = currentRot * glm::inverse(kc.PreviousWorldRotation);
 
-        float angle = glm::angle(delta);
-        if (angle > glm::pi<float>())
-            angle -= glm::two_pi<float>();
-
-        glm::vec3 axis(0.0f);
-        if (glm::abs(angle) > 0.00001f)
-            axis = glm::axis(delta);
+        // atan2 instead of glm::angle's acos(w): acos is coarse near w = 1, so tiny turns read as noisy speeds.
+        if (delta.w < 0.0f)
+            delta = -delta;
+        glm::vec3 imaginary(delta.x, delta.y, delta.z);
+        float sinHalf = glm::length(imaginary);
+        float angle = 2.0f * std::atan2(sinHalf, delta.w);
+        glm::vec3 axis = sinHalf > 1e-9f ? imaginary / sinHalf : glm::vec3(0.0f);
 
         glm::vec3 newAngVel = axis * (angle / glm::max(dt, 1e-6f));
         kc.WorldAngularAcceleration = (newAngVel - kc.WorldAngularVelocity) / glm::max(dt, 1e-6f);

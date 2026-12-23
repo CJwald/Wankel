@@ -499,6 +499,7 @@ void UploadSharedDrawState(Shader* shader, const Material& material, bool useVer
             shader->SetVec3(prefix + "Color", s_Data.PointLights[i].Color);
             shader->SetFloat(prefix + "Intensity", s_Data.PointLights[i].Intensity);
             shader->SetFloat(prefix + "Radius", s_Data.PointLights[i].Radius);
+            shader->SetInt(prefix + "Falloff", s_Data.PointLights[i].Falloff);
         }
 
         shader->SetVec3("u_FogColor", s_Data.Fog.Color);

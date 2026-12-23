@@ -209,7 +209,8 @@ void ParticleSystem::Simulate(float dt) {
 }
 
 void ParticleSystem::Render(const Camera& camera) {
-    ParticleRenderer::FrameStats frame = m_Renderer->Render(m_Pool.data(), m_AliveCount, m_Slots, camera, m_Time);
+    ParticleRenderer::FrameStats frame =
+        m_Renderer->Render(m_Pool.data(), m_AliveCount, m_Slots, camera, m_Time, m_Fog);
     m_Stats.AlphaParticles = frame.AlphaParticles;
     m_Stats.AdditiveParticles = frame.AdditiveParticles;
     m_Stats.DrawCalls = frame.DrawCalls;
