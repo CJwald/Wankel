@@ -7,6 +7,7 @@ flat in vec4 v_UVRect2;
 flat in vec2 v_Extra;  // erosion threshold, noise seed
 flat in vec4 v_Extra2; // frame blend, volume slice depth, alpha-map threshold, -
 in vec4 v_Color;
+in float v_Distance;
 
 out vec4 FragColor;
 
@@ -17,6 +18,9 @@ uniform sampler2D u_SceneDepth; // opaque scene depth, only bound when a batch u
 uniform float u_Emissive;       // rgb multiplier, > 1 for bright additive effects
 uniform float u_Time;
 uniform vec3 u_NearFar; // camera near, far, reversed depth (1/0)
+uniform vec3 u_FogColor;
+uniform vec3 u_FogParams; // density, fade start, fade end (0 = none) - see Wankel::ParticleFog
+uniform int u_Additive;
 
 // Per batch (one layer) - each feature is skipped entirely unless the layer's material enables it.
 uniform int u_Soft;
@@ -119,5 +123,16 @@ void main() {
         alpha *= clamp((sceneDepth - LinearDepth(gl_FragCoord.z)) / u_SoftDistance, 0.0, 1.0);
     }
 
-    FragColor = vec4(tex.rgb * v_Color.rgb * u_Emissive, alpha);
+    vec3 color = tex.rgb * v_Color.rgb * u_Emissive;
+    float fog = exp(-pow(v_Distance * u_FogParams.x, 2.0));
+    float fade = 1.0;
+    if (u_FogParams.z > 0.0)
+        fade = u_FogParams.y < u_FogParams.z ? 1.0 - smoothstep(u_FogParams.y, u_FogParams.z, v_Distance)
+                                             : step(v_Distance, u_FogParams.z);
+    // Additive light dims into fog; blended particles take on its colour. Both vanish past the fade.
+    if (u_Additive == 1)
+        color *= fog;
+    else
+        color = mix(u_FogColor, color, fog);
+    FragColor = vec4(color, alpha * fade);
 }

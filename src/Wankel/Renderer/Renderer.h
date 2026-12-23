@@ -95,6 +95,7 @@ struct PointLightGPU {
     glm::vec3 Color {1.0f};
     float Intensity = 1.0f;
     float Radius = 10.0f;
+    int Falloff = 0; // LightFalloff
 };
 
 static constexpr size_t kMaxPointLights = 8;

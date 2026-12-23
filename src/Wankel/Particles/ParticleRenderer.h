@@ -42,7 +42,7 @@ public:
     // Saves/restores the GL blend func and depth-mask state it changes, matching the engine's other passes.
     // `time` drives distortion scrolling (seconds, any monotonic clock).
     FrameStats Render(const Particle* particles, uint32_t count, const std::vector<ParticleSystem::LayerSlot>& slots,
-                      const Camera& camera, float time);
+                      const Camera& camera, float time, const ParticleFog& fog = {});
 
 private:
     // One quad's per-instance data - field order/offsets must match particle.vert's location 2..11 attributes.

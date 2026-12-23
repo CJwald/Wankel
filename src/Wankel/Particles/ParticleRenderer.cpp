@@ -233,7 +233,7 @@ ParticleRenderer::~ParticleRenderer() {
 
 ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles, uint32_t count,
                                                       const std::vector<ParticleSystem::LayerSlot>& slots,
-                                                      const Camera& camera, float time) {
+                                                      const Camera& camera, float time, const ParticleFog& fog) {
     FrameStats stats;
     m_AlphaItems.clear();
     m_AdditiveItems.clear();
@@ -244,6 +244,8 @@ ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles,
         const Particle& p = particles[i];
         const ParticleLayer* layer = slots[p.LayerSlot].Layer();
         if (!layer)
+            continue;
+        if (fog.FadeEnd > 0.0f && glm::distance(p.Position, camPos) > fog.FadeEnd + p.Size)
             continue;
         float t = p.Lifetime > 0.0f ? glm::clamp(p.Age / p.Lifetime, 0.0f, 1.0f) : 1.0f;
         const ParticleAppearance& look = layer->Appearance;
@@ -324,6 +326,8 @@ ParticleRenderer::FrameStats ParticleRenderer::Render(const Particle* particles,
     m_Shader->SetInt("u_GradientLUT", 3);
     m_Shader->SetInt("u_AlphaMap", 4);
     m_Shader->SetFloat("u_Time", time);
+    m_Shader->SetVec3("u_FogColor", fog.Color);
+    m_Shader->SetVec3("u_FogParams", glm::vec3(fog.Density, fog.FadeStart, fog.FadeEnd));
     m_Shader->SetVec3("u_NearFar", glm::vec3(camera.GetNearClip(), camera.GetFarClip(), Renderer::IsReverseDepth() ? 1.0f : 0.0f));
     m_Noise->Bind(1);
 
@@ -425,6 +429,7 @@ void ParticleRenderer::DrawRun(const Run& run, const std::vector<ParticleSystem:
     }
     glActiveTexture(GL_TEXTURE0); // other passes assume unit 0 is active
 
+    m_Shader->SetInt("u_Additive", run.Additive ? 1 : 0);
     if (run.Additive)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     else

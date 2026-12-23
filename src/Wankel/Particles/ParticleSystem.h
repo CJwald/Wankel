@@ -22,6 +22,15 @@ struct ParticleLayer;
 // ParticleSystem is shared by every ParticleEmitter in a scene (see ParticleEmitterSystem), so particles
 // never become entities. Live particles point at their effect layer through a small registry of
 // LayerSlots, which keeps the effect alive while any of its particles are.
+// Distance fog over particles, matching the scene's: exp2 fog toward Color, then a fade to nothing between
+// FadeStart and FadeEnd (0 = no cut). Particles past FadeEnd aren't drawn.
+struct ParticleFog {
+    glm::vec3 Color {0.0f};
+    float Density = 0.0f;
+    float FadeStart = 0.0f;
+    float FadeEnd = 0.0f;
+};
+
 class ParticleSystem {
 public:
     // One (effect, layer index) in use by live particles. Effect stays referenced until the last of them dies.
@@ -73,6 +82,9 @@ public:
 
     void Clear();
 
+    void SetFog(const ParticleFog& fog) { m_Fog = fog; }
+    const ParticleFog& GetFog() const { return m_Fog; }
+
     uint32_t AliveCount() const { return m_AliveCount; }
     uint32_t Capacity() const { return (uint32_t)m_Pool.size(); }
     const Stats& GetStats() const { return m_Stats; }
@@ -109,6 +121,7 @@ private:
     float m_Time = 0.0f;
     float m_LastDropWarningTime = -1e9f;
     Stats m_Stats;
+    ParticleFog m_Fog;
 
     Scope<ParticleRenderer> m_Renderer;
 };

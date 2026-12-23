@@ -36,6 +36,7 @@ flat out vec4 v_UVRect2;
 flat out vec2 v_Extra;
 flat out vec4 v_Extra2;
 out vec4 v_Color;
+out float v_Distance; // to the camera, for fog
 
 void main() {
     vec3 world;
@@ -66,6 +67,7 @@ void main() {
     }
 
     gl_Position = u_ViewProjection * vec4(world, 1.0);
+    v_Distance = length(world - u_CameraPos);
     // Texture transform: move, then turn and scale about the quad centre.
     vec2 p = aUV - 0.5 - u_TextureTransform.xy;
     float ts = sin(-u_TextureTransform.z);
