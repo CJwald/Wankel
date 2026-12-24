@@ -7,7 +7,7 @@
 namespace Wankel {
 
 Texture::Texture(const uint8_t* pixels, uint32_t width, uint32_t height, TextureFormat format, bool mipmaps)
-    : m_Width(width), m_Height(height) {
+    : m_Width(width), m_Height(height), m_Format(format) {
     glGenTextures(1, &m_ID);
     glBindTexture(GL_TEXTURE_2D, m_ID);
 
@@ -59,6 +59,16 @@ void Texture::SetRepeat(bool repeat) {
     glBindTexture(GL_TEXTURE_2D, m_ID);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+}
+
+void Texture::SetData(const uint8_t* pixels) {
+    glBindTexture(GL_TEXTURE_2D, m_ID);
+    GLint previousAlignment = 4;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    GLenum layout = m_Format == TextureFormat::RGBA8 ? GL_RGBA : GL_RED;
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)m_Width, (GLsizei)m_Height, layout, GL_UNSIGNED_BYTE, pixels);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
 }
 
 void Texture::SetNearest(bool nearest) {
