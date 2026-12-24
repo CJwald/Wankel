@@ -32,6 +32,8 @@ public:
     void SetRepeat(bool repeat);
     // GL_NEAREST min/mag filtering (no mips sampled) - hard-edged lookups such as binned gradient LUTs.
     void SetNearest(bool nearest);
+    // Replaces every texel (same size and format as created); mips are not regenerated.
+    void SetData(const uint8_t* pixels);
 
     uint32_t GetWidth() const { return m_Width; }
     uint32_t GetHeight() const { return m_Height; }
@@ -40,6 +42,7 @@ public:
 private:
     unsigned int m_ID = 0;
     uint32_t m_Width, m_Height;
+    TextureFormat m_Format;
 };
 
 } // namespace Wankel
