@@ -16,7 +16,21 @@ struct PackedVertex {
     glm::vec3 Position;
     glm::vec4 Color;
     uint32_t PackedNormal;
+    std::array<uint8_t, Wankel::kMaxTerrainMaterialSlots> MaterialWeights;
+    uint16_t SurfaceId;
 };
+
+// Material weights at locations 6-9 and SurfaceId at kSurfaceIdLocation, as ChunkGeometryPool places them.
+template <class V>
+void SetupWeightsAndSurfaceId() {
+    for (GLuint i = 0; i < Wankel::kTerrainMaterialWeightVec4s; i++) {
+        glEnableVertexAttribArray(6 + i);
+        glVertexAttribPointer(6 + i, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(V),
+                              (void*)(offsetof(V, MaterialWeights) + i * 4));
+    }
+    glEnableVertexAttribArray(Wankel::kSurfaceIdLocation);
+    glVertexAttribIPointer(Wankel::kSurfaceIdLocation, 1, GL_UNSIGNED_SHORT, sizeof(V), (void*)offsetof(V, SurfaceId));
+}
 
 } // namespace
 
@@ -31,7 +45,7 @@ Mesh::Mesh(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& ind
     std::vector<PackedVertex> packed;
     packed.reserve(m_Vertices.size());
     for (const Vertex& v : m_Vertices)
-        packed.push_back({v.Position, v.Color, PackNormal(v.Normal)});
+        packed.push_back({v.Position, v.Color, PackNormal(v.Normal), v.MaterialWeights.Slots, v.SurfaceId});
 
     m_VertexBuffer = std::make_unique<VertexBuffer>(packed.data(), (uint32_t)(packed.size() * sizeof(PackedVertex)));
 
@@ -41,11 +55,13 @@ Mesh::Mesh(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& ind
     layout.PushFloat(3, "a_Position");
     layout.PushFloat(4, "a_Color");
     layout.PushPackedNormal("a_Normal");
+    layout.PushPadding(sizeof(PackedVertex) - offsetof(PackedVertex, MaterialWeights)); // set up below
 
     m_VertexBuffer->SetLayout(layout);
 
     m_VertexBuffer->Bind();
     m_VertexArray->AddVertexBuffer(*m_VertexBuffer);
+    SetupWeightsAndSurfaceId<PackedVertex>();
 
     m_VertexArray->SetIndexBuffer(*m_IndexBuffer);
 }
@@ -69,21 +85,13 @@ Mesh::Mesh(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& ind
     layout.PushPadding(2); // SurfaceId, set up as an integer attribute below
     layout.PushFloat(4, "a_Color");
     layout.PushPackedNormal("a_Normal");
+    layout.PushPadding(sizeof(QuantizedVertex) - offsetof(QuantizedVertex, MaterialWeights)); // stride must be 44
 
     m_VertexBuffer->SetLayout(layout);
 
     m_VertexBuffer->Bind();
     m_VertexArray->AddVertexBuffer(*m_VertexBuffer);
-
-    // Explicit locations 6-9 (matching ChunkGeometryPool) - AddVertexBuffer's sequential numbering would land on 3.
-    for (GLuint i = 0; i < kTerrainMaterialWeightVec4s; i++) {
-        glEnableVertexAttribArray(6 + i);
-        glVertexAttribPointer(6 + i, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(QuantizedVertex),
-                              (void*)(offsetof(QuantizedVertex, MaterialWeights) + i * 4));
-    }
-    glEnableVertexAttribArray(kSurfaceIdLocation);
-    glVertexAttribIPointer(kSurfaceIdLocation, 1, GL_UNSIGNED_SHORT, sizeof(QuantizedVertex),
-                           (void*)offsetof(QuantizedVertex, SurfaceId));
+    SetupWeightsAndSurfaceId<QuantizedVertex>();
 
     m_VertexArray->SetIndexBuffer(*m_IndexBuffer);
 }
