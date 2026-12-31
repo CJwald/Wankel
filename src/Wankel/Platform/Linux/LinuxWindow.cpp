@@ -36,7 +36,7 @@ void LinuxWindow::Init(const WindowProps& props) {
     m_Data.Title = props.Title;
     m_Data.Width = props.Width;
     m_Data.Height = props.Height;
-    m_Data.VSync = false; //true;
+    m_Data.VSync = true;
 
     WK_CORE_INFO("Creating window {0} ({1}, {2})", props.Title, props.Width, props.Height);
 
@@ -89,7 +89,7 @@ void LinuxWindow::Init(const WindowProps& props) {
     WK_CORE_INFO("OpenGL Version:  {0}", reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 
     glfwSetWindowUserPointer(m_Window, &m_Data);
-    SetVSync(false);
+    SetVSync(true);
 
     // Set GLFW callbacks
     glfwSetFramebufferSizeCallback(m_Window, [](GLFWwindow* window, int width, int height) {
